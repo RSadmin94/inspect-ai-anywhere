@@ -1,4 +1,5 @@
 import { InspectionRecord, PhotoRecord, saveInspection, savePhoto, Severity, Category, InspectionType } from '@/lib/db';
+import { watermarkDemoImage } from '@/lib/imageUtils';
 
 // Import demo images
 import foundationCrack from '@/assets/demo/foundation-crack.jpg';
@@ -86,7 +87,7 @@ export async function loadDemoInspection(): Promise<{ inspection: InspectionReco
 
   for (let i = 0; i < demoPhotos.length; i++) {
     const demo = demoPhotos[i];
-    const blob = await urlToBlob(demo.imageUrl);
+    const blob = await watermarkDemoImage(await urlToBlob(demo.imageUrl));
     const photoId = `demo-photo-${now}-${i}`;
     
     const photo: PhotoRecord = {
@@ -106,7 +107,7 @@ export async function loadDemoInspection(): Promise<{ inspection: InspectionReco
       aiDescriptionEs: demo.descEs,
       aiSeverity: demo.severity,
       aiCategory: demo.category,
-      aiConfidence: 92 - i * 3, // Vary confidence slightly
+      findingProvenance: 'demo',
     };
 
     await savePhoto(photo);

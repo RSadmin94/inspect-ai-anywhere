@@ -125,9 +125,9 @@ export function generateUpsellRecommendations(
     }
     
     const textToAnalyze = [
-      photo.aiFindingTitle,
-      photo.aiDescription,
-      photo.aiRecommendation,
+      photo.aiStatus === 'complete' ? photo.aiFindingTitle : undefined,
+      photo.aiStatus === 'complete' ? photo.aiDescription : undefined,
+      photo.aiStatus === 'complete' ? photo.aiRecommendation : undefined,
       observation,
       implication,
       photo.notes,

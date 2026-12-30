@@ -1,6 +1,7 @@
  import { openDB, DBSchema, IDBPDatabase } from 'idb';
  
  export type AIStatus = 'pending_offline' | 'analyzing' | 'complete' | 'failed';
+ export type FindingProvenance = 'ai' | 'manual' | 'demo';
  export type Severity = 'minor' | 'moderate' | 'severe';
  export type Category = 'roofing' | 'plumbing' | 'electrical' | 'hvac' | 'foundation' | 'safety' | 'general';
  export type InspectionType = 'pre_purchase' | 'pre_listing' | 'annual' | 'insurance' | 'new_construction' | 'warranty' | 'other';
@@ -53,6 +54,8 @@
    aiRecommendation?: string;
    aiRecommendationEs?: string;
    aiCategory?: Category;
+   aiError?: string;
+   findingProvenance?: FindingProvenance;
    // Manual issue (from preset or custom)
    manualTitle?: string;
    manualTitleEs?: string;
@@ -216,7 +219,8 @@
    aiData: Partial<Pick<PhotoRecord, 
      'aiStatus' | 'aiFindingTitle' | 'aiFindingTitleEs' | 'aiSeverity' | 
      'aiConfidence' | 'aiDescription' | 'aiDescriptionEs' | 
-    'aiRecommendation' | 'aiRecommendationEs' | 'aiCategory' | 'aiFullAnalysis'
+    'aiRecommendation' | 'aiRecommendationEs' | 'aiCategory' | 'aiFullAnalysis' |
+    'aiError' | 'findingProvenance'
    >>
  ): Promise<void> {
    const db = await getDB();

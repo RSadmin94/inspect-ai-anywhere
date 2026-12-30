@@ -8,10 +8,11 @@
 export interface SyncQueueItem {
   id: string;
   photoId: string;
-  action: 'save_annotation';
+  action: 'save_annotation' | 'analyze_photo';
   payload: {
-    annotationData: string;
-    annotatedImageBlob: Blob;
+    annotationData?: string;
+    annotatedImageBlob?: Blob;
+    language?: 'en' | 'es';
   };
   revision: number;  // ← Revision gating to prevent stale overwrites
   timestamp: number; // ← When this edit was made
@@ -152,6 +153,8 @@ export class OfflineSyncQueue {
 
       for (const item of queue ?? []) {
         if (!item?.payload) continue;
+        if (item.action !== 'save_annotation') continue;
+        if (!item.payload.annotationData || !item.payload.annotatedImageBlob) continue;
         // Check if should retry
         const shouldRetry = this.shouldRetry(item);
         if (!shouldRetry) {
@@ -223,6 +226,59 @@ export class OfflineSyncQueue {
   }
 
   /**
+   * Queue a failed photo analysis for one-tap / online retry.
+   */
+  async enqueueAnalysis(photoId: string, language: 'en' | 'es' = 'en'): Promise<string> {
+    if (!this.db) await this.init();
+    if (!this.db) throw new Error('Sync queue init failed');
+
+    const id = `analyze_${photoId}`;
+    const queueItem: SyncQueueItem = {
+      id,
+      photoId,
+      action: 'analyze_photo',
+      payload: { language },
+      revision: Date.now(),
+      timestamp: Date.now(),
+      retries: 0,
+      createdAt: Date.now(),
+    };
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction([QUEUE_STORE_NAME], 'readwrite');
+      const store = tx.objectStore(QUEUE_STORE_NAME);
+      const request = store.put(queueItem);
+
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(id);
+    });
+  }
+
+  /**
+   * Retry queued photo analyses through the same offline queue store.
+   */
+  async processAnalysisQueue(
+    analyze: (photoId: string, language: 'en' | 'es') => Promise<void>
+  ): Promise<void> {
+    if (!navigator.onLine) return;
+    if (!this.db) await this.init();
+    if (!this.db) return;
+
+    const queue = await this.getQueue();
+    for (const item of queue ?? []) {
+      if (item.action !== 'analyze_photo') continue;
+
+      try {
+        await analyze(item.photoId, item.payload.language || 'en');
+        await this.dequeue(item.id);
+      } catch (error) {
+        await this.updateRetry(item.id, item.retries + 1);
+        console.warn(`Analysis retry ${item.retries + 1} for photo ${item.photoId}:`, error);
+      }
+    }
+  }
+
+  /**
    * Clear entire queue (use with caution)
    */
   async clearQueue(): Promise<void> {
@@ -249,6 +305,22 @@ export async function getSyncQueue(): Promise<OfflineSyncQueue> {
     await syncQueue.init();
   }
   return syncQueue;
+}
+
+export async function enqueueFailedAnalysis(photoId: string, language: 'en' | 'es' = 'en'): Promise<string> {
+  const queue = await getSyncQueue();
+  return queue.enqueueAnalysis(photoId, language);
+}
+
+export async function retryFailedAnalysis(
+  photoId: string,
+  language: 'en' | 'es',
+  analyze: (photoId: string, language: 'en' | 'es') => Promise<void>
+): Promise<void> {
+  const queue = await getSyncQueue();
+  await queue.enqueueAnalysis(photoId, language);
+  await analyze(photoId, language);
+  await queue.dequeue(`analyze_${photoId}`);
 }
 
 /**

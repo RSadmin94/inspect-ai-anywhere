@@ -4,8 +4,9 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useLicense } from '@/hooks/useLicense';
 import { useInspection } from '@/hooks/useInspection';
-import { PhotoRecord, InspectionType } from '@/lib/db';
+import { PhotoRecord, InspectionType, getPhoto } from '@/lib/db';
 import { analyzePhoto, analyzeAllPending } from '@/lib/aiAnalysis';
+import { retryFailedAnalysis } from '@/lib/offlineSyncQueue';
 import { loadDemoInspection } from '@/lib/demoData';
 
 import { NewInspectionForm } from '@/components/NewInspectionForm';
@@ -91,6 +92,8 @@ export default function Index() {
           await refreshPhotos();
         } catch (e) {
           console.error('Auto-analysis failed:', e);
+          await refreshPhotos();
+          toast.error(t('analysisFailedVisible'));
         }
       }
     }
@@ -102,12 +105,14 @@ export default function Index() {
        toast.success(t('photoSaved'));
        
        if (isOnline && newPhoto && effectivePermissions.allowAI) {
-         try {
-           await analyzePhoto(newPhoto.id, true, language);
-           await refreshPhotos();
-         } catch (e) {
-           console.error('Auto-analysis failed:', e);
-         }
+        try {
+          await analyzePhoto(newPhoto.id, true, language);
+          await refreshPhotos();
+        } catch (e) {
+          console.error('Auto-analysis failed:', e);
+          await refreshPhotos();
+          toast.error(t('analysisFailedVisible'));
+        }
        }
      }
    }, [capturePhoto, isOnline, effectivePermissions.allowAI, language, t, refreshPhotos]);
@@ -131,27 +136,30 @@ export default function Index() {
   }, [deletePhoto, t]);
 
   const handleAnalyzePhoto = useCallback(async (photoId: string) => {
-    if (!isOnline) return;
     if (!effectivePermissions.allowAI) {
       toast.error(t('licenseTierBlocked'));
       return;
     }
     
     try {
-      await analyzePhoto(photoId, true, language);
-      await refreshPhotos();
-      const updated = (photos ?? []).find(p => p.id === photoId);
-      if (updated) {
-        setSelectedPhoto(null);
-        setTimeout(() => {
-          const refreshed = (photos ?? []).find(p => p.id === photoId);
-          if (refreshed) setSelectedPhoto(refreshed);
-        }, 100);
+      const current = (photos ?? []).find(p => p.id === photoId);
+      if (current?.aiStatus === 'failed') {
+        await retryFailedAnalysis(photoId, language, async (id, lang) => {
+          await analyzePhoto(id, true, lang);
+        });
+      } else {
+        await analyzePhoto(photoId, true, language);
       }
+      await refreshPhotos();
+      const refreshed = await getPhoto(photoId);
+      if (refreshed) setSelectedPhoto(refreshed);
     } catch (e) {
-      toast.error(t('analysisFailed'));
+      await refreshPhotos();
+      const refreshed = await getPhoto(photoId);
+      if (refreshed) setSelectedPhoto(refreshed);
+      toast.error(t('analysisFailedVisible'));
     }
-  }, [isOnline, effectivePermissions.allowAI, language, refreshPhotos, photos, t]);
+  }, [effectivePermissions.allowAI, language, refreshPhotos, photos, t]);
 
   const handleAnalyzeAllPending = useCallback(async () => {
     if (!isOnline || isAnalyzingAll) return;
@@ -164,13 +172,18 @@ export default function Index() {
     setShowMenu(false);
     
     try {
-      await analyzeAllPending(photos, (completed, total) => {
+      const result = await analyzeAllPending(photos, (completed, total) => {
         toast.info(`${t('aiAnalyzing')} ${completed}/${total}...`);
       }, language);
       await refreshPhotos();
-      toast.success(t('allPhotosAnalyzed'));
+      if (result.failed > 0) {
+        toast.error(t('analysisFailedVisible'));
+      } else {
+        toast.success(t('allPhotosAnalyzed'));
+      }
     } catch (e) {
-      toast.error(t('analysisFailed'));
+      await refreshPhotos();
+      toast.error(t('analysisFailedVisible'));
     }
     
     setIsAnalyzingAll(false);
@@ -402,7 +415,7 @@ export default function Index() {
           onClose={() => setSelectedPhoto(null)}
           onUpdate={handleUpdatePhoto}
           onDelete={handleDeletePhoto}
-          onAnalyze={isOnline && effectivePermissions.allowAI ? handleAnalyzePhoto : undefined}
+          onAnalyze={effectivePermissions.allowAI ? handleAnalyzePhoto : undefined}
           language={language}
           t={t}
           isOnline={isOnline}
@@ -426,6 +439,7 @@ export default function Index() {
           t={t}
           onUpdateRoomNotes={updateRoomNotes}
           onUpdatePhoto={handleUpdatePhoto}
+          onRetryAnalysis={effectivePermissions.allowAI ? handleAnalyzePhoto : undefined}
         />
 
         <SideMenu

@@ -27,13 +27,15 @@ function categorizeFindings(photos: PhotoRecord[], lang: Language): CategorizedF
   };
 
   for (const photo of photos) {
-    const title = lang === 'es' ? (photo.aiFindingTitleEs || photo.aiFindingTitle || '') : (photo.aiFindingTitle || '');
+    const title = photo.aiStatus === 'complete'
+      ? (lang === 'es' ? (photo.aiFindingTitleEs || photo.aiFindingTitle || '') : (photo.aiFindingTitle || ''))
+      : '';
     const recommendation = lang === 'es' ? (photo.aiRecommendationEs || photo.aiRecommendation || '') : (photo.aiRecommendation || '');
     const room = photo.room || 'General';
     const finding: CategorizedFinding = { title, recommendation, room };
 
     // Skip "no issues" / satisfactory findings
-    const isNoIssue = !photo.aiFindingTitle || 
+    const isNoIssue = photo.aiStatus !== 'complete' || !photo.aiFindingTitle || 
       photo.aiFindingTitle === 'No Significant Issues Observed' ||
       photo.aiFindingTitle === 'No Issues Detected' ||
       photo.aiSeverity === 'minor' && photo.aiFindingTitle?.includes('Minor');

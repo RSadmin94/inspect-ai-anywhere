@@ -15,6 +15,7 @@ export const config = {
 // Allowed origins for CORS - restricts API access to known domains
 const ALLOWED_ORIGINS = [
   'https://inspect-ai-anywhere.lovable.app',
+  'https://id-preview--8cd0f791-ce4c-4a88-8c8b-73979d499fed.lovable.app',
   'http://localhost:5173',
   'http://localhost:8080',
   'https://365-inspect-ai.netlify.app',

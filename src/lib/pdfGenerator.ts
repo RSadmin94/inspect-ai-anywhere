@@ -116,13 +116,19 @@
        pdf.setFontSize(10);
        pdf.text(title || '', textX, textY);
        textY += 5;
- 
+
+       pdf.setFont('helvetica', 'normal');
+       pdf.setFontSize(9);
+       const provenance = photo.findingProvenance || 'ai';
+       pdf.text(`${t('provenance', lang)}: ${provenance}`, textX, textY);
+       textY += 5;
+
        // Severity
        if (photo.aiSeverity) {
          const severityKey = photo.aiSeverity as keyof typeof translations.en;
          const severityText = translations[lang][severityKey] || photo.aiSeverity;
          pdf.setFont('helvetica', 'normal');
-         pdf.text(`${t('severity', lang)}: ${severityText} (${photo.aiConfidence}%)`, textX, textY);
+         pdf.text(`${t('severity', lang)}: ${severityText}${photo.aiConfidence ? ` (${photo.aiConfidence}%)` : ''}`, textX, textY);
          textY += 5;
        }
  
@@ -139,6 +145,12 @@
        pdf.setFontSize(9);
        pdf.setTextColor(150);
        pdf.text(t('aiPending', lang), textX, textY);
+       pdf.setTextColor(0);
+     } else if (photo.aiStatus === 'failed') {
+       pdf.setFont('helvetica', 'italic');
+       pdf.setFontSize(9);
+       pdf.setTextColor(180, 40, 40);
+       pdf.text(t('analysisFailedVisible', lang), textX, textY);
        pdf.setTextColor(0);
      }
  

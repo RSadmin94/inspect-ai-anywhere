@@ -73,7 +73,13 @@
      aiComplete: 'Complete',
      aiFailed: 'Failed',
      analyzeNow: 'Analyze Now',
+     retryAnalysis: 'Retry Analysis',
      analyzePending: 'Analyze Pending Photos',
+     analysisFailedVisible: 'Analysis failed. No finding was saved.',
+     provenance: 'Source',
+     provenanceAi: 'AI',
+     provenanceManual: 'Manual',
+     provenanceDemo: 'Demo',
      
      // AI Findings
      finding: 'Finding',
@@ -427,7 +433,13 @@
      aiComplete: 'Completado',
      aiFailed: 'Fallido',
      analyzeNow: 'Analizar Ahora',
+     retryAnalysis: 'Reintentar Análisis',
      analyzePending: 'Analizar Fotos Pendientes',
+     analysisFailedVisible: 'El análisis falló. No se guardó ningún hallazgo.',
+     provenance: 'Origen',
+     provenanceAi: 'IA',
+     provenanceManual: 'Manual',
+     provenanceDemo: 'Demo',
      
      // AI Findings
      finding: 'Hallazgo',

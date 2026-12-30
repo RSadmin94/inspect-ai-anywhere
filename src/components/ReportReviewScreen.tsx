@@ -15,6 +15,7 @@ import { Textarea } from './ui/textarea';
 import { Input } from './ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { ImageLightbox } from './ImageLightbox';
+import { getFindingProvenance, photoHasReportableFinding, provenanceLabel } from '@/lib/findingProvenance';
  
  interface ReportReviewScreenProps {
    isOpen: boolean;
@@ -25,6 +26,7 @@ import { ImageLightbox } from './ImageLightbox';
    t: (key: string) => string;
   onUpdateRoomNotes?: (room: string, notes: string) => Promise<void>;
   onUpdatePhoto?: (photoId: string, updates: Partial<PhotoRecord>) => Promise<void>;
+  onRetryAnalysis?: (photoId: string) => Promise<void>;
  }
  
  type ReportLanguage = 'en' | 'es' | 'both';
@@ -37,7 +39,7 @@ type TabType = 'overview' | 'findings' | 'photos';
    minor: 'text-muted-foreground',
  };
  
-export function ReportReviewScreen({ isOpen, onClose, inspection, photos, language, t, onUpdateRoomNotes, onUpdatePhoto }: ReportReviewScreenProps) {
+export function ReportReviewScreen({ isOpen, onClose, inspection, photos, language, t, onUpdateRoomNotes, onUpdatePhoto, onRetryAnalysis }: ReportReviewScreenProps) {
    const [activeTab, setActiveTab] = useState<TabType>('overview');
    const [reportLanguage, setReportLanguage] = useState<ReportLanguage>('en');
    const [isGenerating, setIsGenerating] = useState(false);
@@ -105,7 +107,8 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
    // Statistics
    const stats = useMemo(() => {
      const analyzed = photos.filter(p => p.aiStatus === 'complete');
-     const findings = photos.filter(p => p.aiFindingTitle || p.manualTitle);
+     const findings = photos.filter(photoHasReportableFinding);
+     const failed = photos.filter(p => p.aiStatus === 'failed');
      const bySeverity = {
        severe: findings.filter(p => (p.aiSeverity || p.manualSeverity) === 'severe').length,
        moderate: findings.filter(p => (p.aiSeverity || p.manualSeverity) === 'moderate').length,
@@ -117,7 +120,7 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
        return acc;
      }, {} as Record<string, number>);
      
-     return { analyzed: analyzed.length, findings: findings.length, bySeverity, byCategory };
+     return { analyzed: analyzed.length, findings: findings.length, failed: failed.length, bySeverity, byCategory };
    }, [photos]);
  
    // Group photos by room
@@ -328,10 +331,11 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
            <div className="p-4 space-y-4">
               {/* Findings & Notes grouped by Room */}
               {Object.entries(photosByRoom).map(([room, roomPhotos]) => {
-                const roomFindings = roomPhotos.filter(p => p.aiFindingTitle || p.manualTitle);
+                const roomFindings = roomPhotos.filter(photoHasReportableFinding);
+                const roomFailed = roomPhotos.filter(p => p.aiStatus === 'failed' && !p.manualTitle);
                 const roomNote = roomNotes[room];
                 
-                if (roomFindings.length === 0 && !roomNote?.trim()) return null;
+                if (roomFindings.length === 0 && roomFailed.length === 0 && !roomNote?.trim()) return null;
                 
                 return (
                   <div key={room} className="bg-card rounded-xl border border-border overflow-hidden">
@@ -422,8 +426,8 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
                       {/* Room Findings */}
                       {roomFindings.map(photo => {
                         const severity = photo.aiSeverity || photo.manualSeverity || 'minor';
-                        const title = photo.manualTitle || photo.aiFindingTitle || '';
-                        const description = photo.manualDescription || photo.aiDescription || '';
+                        const title = photo.manualTitle || (photo.aiStatus === 'complete' ? photo.aiFindingTitle : '') || '';
+                        const description = photo.manualDescription || (photo.aiStatus === 'complete' ? photo.aiDescription : '') || '';
                         const category = photo.manualCategory || photo.aiCategory || 'general';
                         
                         if (editingPhotoId === photo.id) {
@@ -498,6 +502,7 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
                                       manualDescription: editFinding.description,
                                       manualSeverity: editFinding.severity,
                                       manualCategory: editFinding.category,
+                                      findingProvenance: photo.findingProvenance === 'demo' ? 'demo' : 'manual',
                                     });
                                     setEditingPhotoId(null);
                                   }}
@@ -556,17 +561,37 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
                                 <span className="text-xs bg-muted px-2 py-0.5 rounded">
                                   {t(photo.aiCategory || photo.manualCategory || 'general')}
                                 </span>
+                                <span className="text-xs bg-muted px-2 py-0.5 rounded">
+                                  {t('provenance')}: {provenanceLabel(getFindingProvenance(photo), language === 'es' ? 'es' : 'en')}
+                                </span>
                               </div>
                             </div>
                           </div>
                         );
                       })}
+
+                      {roomFailed.map(photo => (
+                        <div key={`failed-${photo.id}`} className="flex items-center justify-between gap-3 bg-destructive/10 rounded-lg p-3">
+                          <div>
+                            <p className="text-sm font-medium text-destructive">{t('aiFailed')}</p>
+                            <p className="text-xs text-destructive/80">{photo.aiError || t('analysisFailedVisible')}</p>
+                          </div>
+                          {onRetryAnalysis && (
+                            <button
+                              onClick={() => onRetryAnalysis(photo.id)}
+                              className="px-3 py-1.5 text-xs rounded-lg bg-destructive text-destructive-foreground"
+                            >
+                              {t('retryAnalysis')}
+                            </button>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   </div>
                 );
               })}
               
-              {stats.findings === 0 && roomsWithNotes.length === 0 && (
+              {stats.findings === 0 && stats.failed === 0 && roomsWithNotes.length === 0 && (
                <div className="text-center py-12 text-muted-foreground">
                  <CheckCircle className="w-12 h-12 mx-auto mb-3 opacity-50" />
                  <p>{t('noFindingsYet')}</p>
