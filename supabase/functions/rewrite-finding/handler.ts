@@ -10,9 +10,9 @@ const MAX_TEXT = 5000;
 
 const INSTRUCTIONS: Record<string, string> = {
   technical:
-    "Rewrite the following home inspection finding to use more technical, professional language suitable for inspectors and contractors. Use precise terminology, observation/implication/recommendation structure, and court-defensible phrasing. Keep the same meaning and scope.",
+    "Rewrite the following home inspection finding to use more technical, professional language suitable for inspectors and contractors. Use precise terminology and court-defensible phrasing. Keep the same meaning and scope.",
   client_friendly:
-    "Rewrite the following home inspection finding in plain, client-friendly language that a homeowner can easily understand. Avoid jargon. Be clear about what was observed and what they should do next. Keep the same meaning.",
+    "Rewrite the following home inspection finding in plain, client-friendly language that a homeowner can easily understand. Avoid jargon. Keep the same meaning.",
 };
 
 export interface RewriteDeps {
@@ -107,6 +107,8 @@ Return a JSON object with:
 - description_es: Spanish translation
 - recommendation: the rewritten recommendation (empty if the original has none)
 - recommendation_es: Spanish translation
+
+Change the wording only. Do not add any fact, location, component, cause, consequence, measurement or recommendation that is not in the original text, and do not leave any out. If the original is short, the rewrite is short.
 
 Use professional inspection language. Output ONLY valid JSON, no markdown.`,
         },
