@@ -1,4 +1,5 @@
 import type { AiConfig } from "../_shared/aiConfig.ts";
+import { askGemini } from "../_shared/gemini.ts";
 import { evaluateLicense, type LicenseRow } from "../_shared/license.ts";
 import { getCorsHeaders } from "../_shared/http.ts";
 import { buildSystemPrompt, buildUserPrompt, FINDINGS_TOOLS } from "./prompt.ts";
@@ -81,55 +82,28 @@ export async function handleAnalyzePhoto(req: Request, deps: AnalyzePhotoDeps): 
     const ai = deps.ai();
     if (!ai) return unavailable("ai_not_configured");
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ai.timeoutMs);
-    let reply: unknown;
-    try {
-      const response = await deps.fetch(ai.url, {
-        method: "POST",
-        signal: controller.signal,
-        headers: { Authorization: `Bearer ${ai.apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: ai.model,
-          messages: [
-            { role: "system", content: buildSystemPrompt(typeof room === "string" ? room : undefined) },
+    const answer = await askGemini(ai, {
+      messages: [
+        { role: "system", content: buildSystemPrompt(typeof room === "string" ? room : undefined) },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: buildUserPrompt(language) },
             {
-              role: "user",
-              content: [
-                { type: "text", text: buildUserPrompt(language) },
-                {
-                  type: "image_url",
-                  image_url: {
-                    url: imageBase64.startsWith("data:") ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`,
-                  },
-                },
-              ],
+              type: "image_url",
+              image_url: {
+                url: imageBase64.startsWith("data:") ? imageBase64 : `data:image/jpeg;base64,${imageBase64}`,
+              },
             },
           ],
-          tools: FINDINGS_TOOLS,
-          tool_choice: { type: "function", function: { name: "suggest_findings" } },
-        }),
-      });
+        },
+      ],
+      tools: FINDINGS_TOOLS,
+      tool_choice: { type: "function", function: { name: "suggest_findings" } },
+    }, deps.fetch);
+    if (answer.ok === false) return unavailable(answer.code, answer.status, answer.message);
 
-      if (!response.ok) {
-        await response.text().catch(() => ""); // release the connection
-        console.error("AI request failed with status:", response.status);
-        if (response.status === 429) {
-          return unavailable("ai_rate_limited", 429, "Rate limit exceeded. Please try again later.");
-        }
-        if (response.status === 402) {
-          return unavailable("ai_credits_exhausted", 402, "AI credits exhausted. Please add credits.");
-        }
-        return unavailable("ai_request_failed");
-      }
-      reply = await response.json();
-    } catch {
-      return unavailable(controller.signal.aborted ? "ai_timeout" : "ai_request_failed");
-    } finally {
-      clearTimeout(timer);
-    }
-
-    const result = parseAnalysisReply(reply);
+    const result = parseAnalysisReply(answer.reply);
     if (!result) return unavailable("ai_invalid_response");
 
     console.log(`Analysis complete: ${result.findings.length} findings`);

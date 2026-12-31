@@ -12,3 +12,6 @@ verify_jwt = false
 
 [functions.verify-license]
 verify_jwt = false
+
+[functions.rewrite-finding]
+verify_jwt = true

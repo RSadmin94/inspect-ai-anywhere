@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleAnalyzePhoto, type AnalyzePhotoDeps } from '../../supabase/functions/analyze-photo/handler.ts';
-import { DEFAULT_VISION_MODEL, readAiConfig } from '../../supabase/functions/_shared/aiConfig.ts';
+import { GEMINI_URL, MODELS, readAiConfig } from '../../supabase/functions/_shared/aiConfig.ts';
 import type { LicenseRow } from '../../supabase/functions/_shared/license.ts';
 
 const license = (over: Partial<LicenseRow> = {}): LicenseRow => ({
@@ -43,9 +43,10 @@ const failures: Array<[string, () => Partial<AnalyzePhotoDeps>, string]> = [
       init.signal!.addEventListener('abort', () => fail(new Error('aborted')));
     })) as unknown as typeof fetch,
   }), 'ai_timeout'],
-  ['retired model (404)', () => ({ fetch: async () => new Response('no model', { status: 404 }) }), 'ai_request_failed'],
+  ['retired model (404)', () => ({ fetch: async () => new Response('no model', { status: 404 }) }), 'ai_model_not_found'],
+  ['bad key (400)', () => ({ fetch: async () => new Response('API key not valid', { status: 400 }) }), 'ai_key_rejected'],
+  ['blocked key (403)', () => ({ fetch: async () => new Response('x', { status: 403 }) }), 'ai_key_rejected'],
   ['provider 500', () => ({ fetch: async () => new Response('x', { status: 500 }) }), 'ai_request_failed'],
-  ['credits exhausted', () => ({ fetch: async () => new Response('x', { status: 402 }) }), 'ai_credits_exhausted'],
   ['provider rate limit', () => ({ fetch: async () => new Response('x', { status: 429 }) }), 'ai_rate_limited'],
   ['reply is not JSON', () => ({ fetch: async () => new Response('<html>') }), 'ai_request_failed'],
   ['reply has no tool call', () => ({ fetch: async () => new Response('{"choices":[{"message":{"content":"Looks fine"}}]}') }), 'ai_invalid_response'],
@@ -104,11 +105,16 @@ describe('analyze-photo', () => {
 });
 
 describe('AI config', () => {
-  it('uses a current default model, allows an override, needs a key', () => {
-    const env = (vars: Record<string, string>) => (n: string) => vars[n];
-    expect(DEFAULT_VISION_MODEL).not.toMatch(/gemini-1\./);
-    expect(readAiConfig(env({ LOVABLE_API_KEY: 'k' }))?.model).toBe(DEFAULT_VISION_MODEL);
-    expect(readAiConfig(env({ LOVABLE_API_KEY: 'k', AI_VISION_MODEL: 'm' }))?.model).toBe('m');
-    expect(readAiConfig(env({}))).toBeNull();
+  const env = (vars: Record<string, string>) => (n: string) => vars[n];
+
+  it('calls Google directly with current models', () => {
+    expect(new URL(GEMINI_URL).host).toBe('generativelanguage.googleapis.com');
+    for (const m of Object.values(MODELS)) expect(m.name).not.toMatch(/^google\/|gemini-[12]\./);
+  });
+
+  it('allows an override and needs the Gemini key', () => {
+    expect(readAiConfig(env({ GEMINI_API_KEY: 'k' }), 'vision')?.model).toBe(MODELS.vision.name);
+    expect(readAiConfig(env({ GEMINI_API_KEY: 'k', AI_VISION_MODEL: 'm' }), 'vision')?.model).toBe('m');
+    expect(readAiConfig(env({ LOVABLE_API_KEY: 'k' }), 'vision')).toBeNull();
   });
 });
