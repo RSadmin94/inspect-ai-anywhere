@@ -37,7 +37,7 @@
 - **Camera-First**: "Deep Pro" dark theme with glassmorphism
 - **No Authentication**: Standalone operation, no user accounts
 - **Local Storage**: All data in IndexedDB
-- **AI-Powered**: Gemini 2.5 Flash for defect analysis
+- **AI-Powered**: Google Gemini for defect analysis
 - **Bilingual**: English + Spanish (formal professional tone)
 - **White-Label**: Full company branding customization
 - **Licensed**: Self-hosted license system with device management
@@ -163,7 +163,7 @@ App.tsx → BrowserRouter
 | Technology | Purpose |
 |------------|---------|
 | Lovable Cloud (Supabase) | Edge Functions + Database |
-| Google Gemini 2.5 Flash | AI Photo Analysis |
+| Google Gemini | AI Photo Analysis |
 
 ---
 
@@ -529,7 +529,7 @@ Visual indicator of IndexedDB usage:
 - `deviceId`: required string
 
 **Security Layers:**
-1. License verification (queries `licenses` table for active license with `allow_ai = true`)
+1. License verification (active, unexpired, issued for this product, and `allow_ai = true`)
 2. Rate limiting (5 requests/minute per device, in-memory Map)
 3. CORS origin whitelist
 4. Payload size limit (10MB)
@@ -566,12 +566,13 @@ Visual indicator of IndexedDB usage:
 |--------|---------|
 | 400 | Missing/invalid input |
 | 402 | AI credits exhausted |
-| 403 | Invalid/inactive license |
+| 403 | License invalid, or does not allow AI |
 | 413 | Image too large (>10MB) |
 | 429 | Rate limit exceeded |
-| 500 | AI service error |
+| 503 | AI unavailable, timed out or gave an unusable answer. Never reported as a clean result |
+| 500 | Unexpected server error |
 
-**AI Model:** `google/gemini-2.5-flash` via Lovable AI Gateway (`https://ai.gateway.lovable.dev/v1/chat/completions`)  
+**AI Model:** set in `supabase/functions/_shared/aiConfig.ts`, via Lovable AI Gateway. Optional override: `AI_VISION_MODEL` secret  
 **Secrets Required:** `LOVABLE_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
 
 ---
@@ -587,7 +588,7 @@ Visual indicator of IndexedDB usage:
 ```json
 {
   "licenseKey": "ABCD-1234-EFGH-5678",
-  "productIdOrPermalink": "",
+  "productIdOrPermalink": "inspectai-pro",
   "deviceId": "device_1234567890_abc123",
   "action": "verify"
 }
@@ -624,7 +625,7 @@ App Launch → useLicense hook → Load cached state from IndexedDB
   ├── License key present?
   │   ├── Online → Call verify-license Edge Function
   │   │   → SHA-256 hash license key
-  │   │   → Check licenses table (is_active, expires_at)
+  │   │   → Check licenses table (is_active, expires_at, product_id, allow_ai)
   │   │   → Check/register device in license_devices table
   │   │   → Return LicenseState → Cache in IndexedDB
   │   │
@@ -665,7 +666,7 @@ function getEffectivePermissions(state, isOnline): Permissions {
 | Feature | Unlicensed | Licensed | Offline (grace) | Offline (expired) |
 |---------|------------|----------|------------------|--------------------|
 | Create Inspection | ❌ | ✅ | ✅ | ❌ |
-| AI Analysis | ❌ | ✅ | ✅ | ❌ |
+| AI Analysis | ❌ | If `allow_ai` | If `allow_ai` | ❌ |
 | Export/PDF | ✅ Always | ✅ | ✅ | ✅ |
 | View Existing | ✅ | ✅ | ✅ | ✅ |
 
@@ -686,7 +687,7 @@ function getEffectivePermissions(state, isOnline): Permissions {
 | last_reset_at | timestamptz | Nullable |
 | created_at | timestamptz | Default now() |
 | notes | text | Admin notes |
-| allow_ai | boolean | Controls AI analysis access |
+| allow_ai | boolean | AI allowed only when true. Default false for new keys |
 
 **`license_devices` table:**
 | Column | Type | Notes |
@@ -710,7 +711,7 @@ Photo (Blob)
   → blobToDataUrl (base64)
   → supabase.functions.invoke('analyze-photo', { body: { imageBase64, room, language, licenseKey, deviceId } })
   → Edge Function validates inputs + verifies license + checks rate limit
-  → Gemini 2.5 Flash (via Lovable AI Gateway)
+  → Gemini (via Lovable AI Gateway)
   → Structured JSON via tool_choice (suggest_findings)
   → overallCondition mapped: satisfactory→good, marginal→fair, deficient→poor
   → Update PhotoRecord in IndexedDB
@@ -735,10 +736,8 @@ The system prompt establishes an expert licensed property inspector persona usin
 When AI analysis fails or the device is offline:
 - Photos queued with `aiStatus: 'pending_offline'`
 - Auto-analyzed when connectivity is restored
-- Mock analysis system provides realistic placeholder findings as fallback:
-  - 6 bilingual finding templates
-  - Randomized category and confidence
-  - Follows identical O→I→R structure
+- A failed analysis is marked `failed` and queued for retry. No placeholder finding is ever written
+- Reports show an area with failed or pending photos as "Not Fully Assessed", never "Satisfactory"
 
 ---
 

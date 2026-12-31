@@ -4,7 +4,7 @@ import { Language } from '@/lib/i18n';
 import { CompanyProfile } from '@/lib/companyProfile';
 import { checkNewPage, addPageFooter, formatDate, drawDivider } from './pdfUtils';
 import { generateUpsellRecommendations, UpsellRecommendation, getUpsellLabel } from './upsellRecommendations';
-import { hasCompletedAiFinding } from '@/lib/findingProvenance';
+import { hasCompletedAiFinding, unassessedNotice } from '@/lib/findingProvenance';
 
 interface CategorizedFinding {
   title: string;
@@ -133,6 +133,18 @@ export function addAgentSummarySection(
 
   // Categorize findings
   const findings = categorizeFindings(photos, lang);
+
+  // "No findings" below must not read as a clean result for unassessed photos
+  const notice = unassessedNotice(photos, lang);
+  if (notice) {
+    pdf.setFontSize(9);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(180, 40, 40);
+    const noticeLines = pdf.splitTextToSize(notice, contentWidth);
+    pdf.text(noticeLines, margin, ctx.yPos);
+    pdf.setTextColor(0);
+    ctx.yPos += noticeLines.length * 4 + 4;
+  }
 
   // Helper function to draw finding category
   const drawCategory = (

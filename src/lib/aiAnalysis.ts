@@ -48,6 +48,35 @@ export class PhotoAnalysisError extends Error {
   }
 }
 
+/**
+ * Returns the result only if the service really analyzed the photo.
+ * Older deployments of analyze-photo answered HTTP 200 with a made-up
+ * "no defect" result when the AI call failed; those are rejected here.
+ */
+function requireRealResult(data: unknown): AIAnalysisResult {
+  const result = data as (AIAnalysisResult & { status?: string; gate_failed?: unknown }) | null;
+  if (!result || typeof result !== 'object' || result.error) {
+    throw new PhotoAnalysisError(result?.error || 'AI analysis failed');
+  }
+  if (result.status !== undefined || result.gate_failed !== undefined || !Array.isArray(result.findings)) {
+    throw new PhotoAnalysisError('AI analysis unavailable');
+  }
+
+  if (result.findings.length === 0) {
+    const satisfactory = result.overallCondition === 'good' || result.overallCondition === 'satisfactory';
+    if (!satisfactory || !result.summary?.trim()) {
+      throw new PhotoAnalysisError('AI analysis returned no findings');
+    }
+    return result;
+  }
+
+  const [primary] = result.findings;
+  if (!primary?.title?.trim() || !['minor', 'moderate', 'severe'].includes(primary.severity as string)) {
+    throw new PhotoAnalysisError('AI analysis returned an incomplete finding');
+  }
+  return result;
+}
+
 async function readInvokeError(error: unknown): Promise<{ message: string; status?: number }> {
   if (error instanceof FunctionsHttpError) {
     const status = error.context?.status;
@@ -151,12 +180,8 @@ export async function analyzePhoto(
       throw new PhotoAnalysisError(parsed.message, parsed.status);
     }
 
-    const result = data as AIAnalysisResult;
-    if (!result || result.error) {
-      throw new PhotoAnalysisError(result?.error || 'AI analysis failed');
-    }
-
-    const primaryFinding = result.findings?.[0];
+    const result = requireRealResult(data);
+    const primaryFinding = result.findings[0];
 
     if (primaryFinding) {
       const fullDescription = primaryFinding.observation && primaryFinding.implication
@@ -185,28 +210,20 @@ export async function analyzePhoto(
       return;
     }
 
-    if (result.summary) {
-      await updatePhotoAI(photoId, {
-        aiStatus: 'complete',
-        aiError: undefined,
-        aiFindingTitle: language === 'es' ? 'Sin Problemas Significativos Observados' : 'No Significant Issues Observed',
-        aiFindingTitleEs: 'Sin Problemas Significativos Observados',
-        aiSeverity: 'minor',
-        aiConfidence: undefined,
-        aiDescription: result.summary,
-        aiDescriptionEs: result.summary_es || result.summary,
-        aiRecommendation: language === 'es'
-          ? 'Continuar con mantenimiento rutinario según corresponda.'
-          : 'Continue routine maintenance as appropriate.',
-        aiRecommendationEs: 'Continuar con mantenimiento rutinario según corresponda.',
-        aiCategory: 'general',
-        aiFullAnalysis: JSON.stringify(result),
-        findingProvenance: 'ai',
-      });
-      return;
-    }
-
-    throw new PhotoAnalysisError('AI analysis returned no findings');
+    // The AI looked and reported nothing. Record only what it said: no
+    // severity, confidence or recommendation, because it gave none.
+    await updatePhotoAI(photoId, {
+      ...clearedAiFindingFields(),
+      aiStatus: 'complete',
+      aiError: undefined,
+      aiFindingTitle: 'No Significant Issues Observed',
+      aiFindingTitleEs: 'Sin Problemas Significativos Observados',
+      aiDescription: result.summary,
+      aiDescriptionEs: result.summary_es || result.summary,
+      aiCategory: 'general',
+      aiFullAnalysis: JSON.stringify(result),
+      findingProvenance: 'ai',
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'AI analysis failed';
     console.error('Analysis failed:', error);

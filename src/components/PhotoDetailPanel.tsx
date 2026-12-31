@@ -436,12 +436,14 @@ interface PhotoDetailPanelProps {
                      </p>
                    </div>
                    <div className="flex items-center gap-2">
-                     <span className={cn(
-                       "text-xs px-2 py-1 rounded-full font-medium",
-                       getSeverityClass(photo.aiSeverity)
-                     )}>
-                       {t(photo.aiSeverity || 'minor')}
-                     </span>
+                     {photo.aiSeverity && (
+                       <span className={cn(
+                         "text-xs px-2 py-1 rounded-full font-medium",
+                         getSeverityClass(photo.aiSeverity)
+                       )}>
+                         {t(photo.aiSeverity)}
+                       </span>
+                     )}
                      {photo.aiConfidence && (
                        <span className="text-xs text-muted-foreground">
                          {photo.aiConfidence}%

@@ -4,6 +4,7 @@ import { Language } from '@/lib/i18n';
 import { getCompanyProfile, getDefaultCompanyProfile, getCompanyLogo } from '@/lib/companyProfile';
 import { PDFContext, createPDFContext, addPageFooter, formatDate, checkNewPage, severityToStatus } from './index';
 import { generateUpsellRecommendations } from './upsellRecommendations';
+import { unassessedNotice } from '@/lib/findingProvenance';
 
 type ReportLanguage = 'en' | 'es' | 'both';
 
@@ -114,6 +115,18 @@ function renderAgentSummaryPage(
 
   // Categorize findings
   const findings = categorizeFindings(photos, lang);
+
+  // "No findings" below must not read as a clean result for unassessed photos
+  const notice = unassessedNotice(photos, lang);
+  if (notice) {
+    pdf.setFontSize(9);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(180, 40, 40);
+    const noticeLines = pdf.splitTextToSize(notice, contentWidth);
+    pdf.text(noticeLines, margin, ctx.yPos);
+    pdf.setTextColor(0);
+    ctx.yPos += noticeLines.length * 4 + 4;
+  }
 
   // Helper function to draw finding category
   const drawCategory = (
