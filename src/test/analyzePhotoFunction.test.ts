@@ -12,7 +12,7 @@ const finding = {
   title: 'Leak Observed', description: 'A leak was observed.', recommendation: 'Recommend evaluation.',
   severity: 'moderate', category: 'plumbing', confidence: 88,
 };
-const goodResult = { findings: [finding], overallCondition: 'marginal', summary: 'Leak present' };
+const goodResult = { photoAssessable: true, findings: [finding], overallCondition: 'marginal', summary: 'Leak present' };
 
 const aiReply = (args: unknown) => new Response(JSON.stringify({
   choices: [{ message: { tool_calls: [{ function: {
@@ -52,9 +52,11 @@ const failures: Array<[string, () => Partial<AnalyzePhotoDeps>, string]> = [
   ['reply is not JSON', () => ({ fetch: async () => new Response('<html>') }), 'ai_request_failed'],
   ['reply has no tool call', () => ({ fetch: async () => new Response('{"choices":[{"message":{"content":"Looks fine"}}]}') }), 'ai_invalid_response'],
   ['tool call is cut off', () => ({ fetch: async () => aiReply('{"findings":[') }), 'ai_invalid_response'],
-  ['findings missing', () => ({ fetch: async () => aiReply({ overallCondition: 'satisfactory', summary: 'ok' }) }), 'ai_invalid_response'],
+  ['findings missing', () => ({ fetch: async () => aiReply({ photoAssessable: true, overallCondition: 'satisfactory', summary: 'ok' }) }), 'ai_invalid_response'],
   ['empty object', () => ({ fetch: async () => aiReply({}) }), 'ai_invalid_response'],
-  ['no findings but deficient', () => ({ fetch: async () => aiReply({ findings: [], overallCondition: 'deficient', summary: 's' }) }), 'ai_invalid_response'],
+  ['no findings but deficient', () => ({ fetch: async () => aiReply({ photoAssessable: true, findings: [], overallCondition: 'deficient', summary: 's' }) }), 'ai_invalid_response'],
+  ['photo cannot be judged', () => ({ fetch: async () => aiReply({ photoAssessable: false, findings: [], overallCondition: 'satisfactory', summary: 'A logo.' }) }), 'photo_not_assessable'],
+  ['AI does not say if it could judge', () => ({ fetch: async () => aiReply({ findings: [], overallCondition: 'satisfactory', summary: 's' }) }), 'ai_invalid_response'],
   ['one finding unusable', () => ({ fetch: async () => aiReply({ ...goodResult, findings: [finding, { title: 'x' }] }) }), 'ai_invalid_response'],
   ['AI key not set', () => ({ ai: () => null }), 'ai_not_configured'],
   ['license table unreadable', () => ({ findLicense: async () => { throw new Error('column does not exist'); } }), 'license_check_failed'],
@@ -79,7 +81,7 @@ describe.each([['default'], ['home_inspection_perspective']])('analyze-photo, %s
 describe('analyze-photo', () => {
   it('accepts "nothing found" only when the AI really said so', async () => {
     const res = await handleAnalyzePhoto(request(), deps({
-      fetch: async () => aiReply({ findings: [], overallCondition: 'satisfactory', summary: 'No visible defects.' }),
+      fetch: async () => aiReply({ photoAssessable: true, findings: [], overallCondition: 'satisfactory', summary: 'No visible defects.' }),
     }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ findings: [], overallCondition: 'good', summary: 'No visible defects.' });

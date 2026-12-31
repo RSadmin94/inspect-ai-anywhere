@@ -567,6 +567,7 @@ Visual indicator of IndexedDB usage:
 | 400 | Missing/invalid input |
 | 403 | License invalid, or does not allow AI |
 | 413 | Image too large (>10MB) |
+| 422 | Photo is unusable or does not show part of a property. Not assessed |
 | 429 | Rate limit exceeded |
 | 503 | AI unavailable, timed out or gave an unusable answer. Never reported as a clean result |
 | 500 | Unexpected server error |

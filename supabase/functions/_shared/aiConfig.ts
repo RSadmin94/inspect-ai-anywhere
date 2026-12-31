@@ -3,13 +3,16 @@
 
 export const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 
+// Chosen by live test on Dec 31, 2026 with this project's key: 3.5-flash-lite
+// answered every time in 3-5s, while the larger Flash models kept returning
+// "overloaded" (503) or timing out.
 export const MODELS = {
-  vision: { name: "gemini-3.8-flash", overrideSecret: "AI_VISION_MODEL" },
-  rewrite: { name: "gemini-3.8-flash", overrideSecret: "AI_REWRITE_MODEL" },
+  vision: { name: "gemini-3.5-flash-lite", overrideSecret: "AI_VISION_MODEL" },
+  rewrite: { name: "gemini-3.5-flash-lite", overrideSecret: "AI_REWRITE_MODEL" },
 } as const;
 
 // Tried once, only when the main model is overloaded, down or too slow.
-export const BACKUP_MODEL = "gemini-3.6-flash";
+export const BACKUP_MODEL = "gemini-3.8-flash";
 
 // Per attempt. Two attempts must stay below the app's own 60s limit, so the
 // user sees our error, not a hang.

@@ -105,6 +105,9 @@ export async function handleAnalyzePhoto(req: Request, deps: AnalyzePhotoDeps): 
 
     const result = parseAnalysisReply(answer.reply);
     if (!result) return unavailable("ai_invalid_response");
+    if (result === "not_assessable") {
+      return unavailable("photo_not_assessable", 422, "This photo could not be assessed. Please retake it showing the area clearly.");
+    }
 
     console.log(`Analysis complete: ${result.findings.length} findings`);
     return json(200, result);

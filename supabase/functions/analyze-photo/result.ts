@@ -21,7 +21,7 @@ export interface PhotoResult {
   summary_es?: string;
 }
 
-export function parseAnalysisReply(reply: unknown): PhotoResult | null {
+export function parseAnalysisReply(reply: unknown): PhotoResult | "not_assessable" | null {
   if (!isObject(reply) || !Array.isArray(reply.choices)) return null;
   const message = isObject(reply.choices[0]) ? reply.choices[0].message : null;
   const calls = isObject(message) && Array.isArray(message.tool_calls) ? message.tool_calls : [];
@@ -34,7 +34,9 @@ export function parseAnalysisReply(reply: unknown): PhotoResult | null {
   } catch {
     return null;
   }
-  if (!isObject(raw) || !Array.isArray(raw.findings) || !hasText(raw.summary)) return null;
+  if (!isObject(raw)) return null;
+  if (raw.photoAssessable === false) return "not_assessable";
+  if (raw.photoAssessable !== true || !Array.isArray(raw.findings) || !hasText(raw.summary)) return null;
 
   const condition = CONDITIONS.get(raw.overallCondition);
   if (!condition) return null;
