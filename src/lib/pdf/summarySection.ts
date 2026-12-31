@@ -3,7 +3,7 @@ import { PhotoRecord, InspectionRecord } from '@/lib/db';
 import { Language } from '@/lib/i18n';
 import { drawSectionHeader, checkNewPage, addPageFooter, getRoomName, drawDivider } from './pdfUtils';
 import { addPageHeaderWithTabs, checkNewPageWithHeader } from './pageHeader';
-import { hasCompletedAiFinding, hasManualFinding, photoHasReportableFinding } from '@/lib/findingProvenance';
+import { getAreaCondition, hasCompletedAiFinding, hasManualFinding, photoHasReportableFinding, unassessedNotice } from '@/lib/findingProvenance';
 
 interface CategorizedFinding {
   photo: PhotoRecord;
@@ -81,25 +81,14 @@ export async function addSummarySection(
   ctx.yPos += 8;
   
   // Group photos by room and determine overall condition for each
-  const roomConditions = new Map<string, { photos: PhotoRecord[]; worstSeverity: string | null }>();
+  const roomConditions = new Map<string, PhotoRecord[]>();
   
   for (const room of roomOrder) {
-    roomConditions.set(room, { photos: [], worstSeverity: null });
+    roomConditions.set(room, []);
   }
   
   for (const photo of photos) {
-    const roomData = roomConditions.get(photo.room);
-    if (roomData) {
-      roomData.photos.push(photo);
-      const severity = photo.manualSeverity || (hasCompletedAiFinding(photo) ? photo.aiSeverity : undefined);
-      if (severity) {
-        if (!roomData.worstSeverity || 
-            (severity === 'severe') ||
-            (severity === 'moderate' && roomData.worstSeverity !== 'severe')) {
-          roomData.worstSeverity = severity;
-        }
-      }
-    }
+    roomConditions.get(photo.room)?.push(photo);
   }
   
   // Draw systems table
@@ -121,8 +110,8 @@ export async function addSummarySection(
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(9);
   
-  for (const [room, data] of roomConditions) {
-    if (data.photos.length === 0) continue;
+  for (const [room, roomPhotos] of roomConditions) {
+    if (roomPhotos.length === 0) continue;
     
     checkNewPageWithHeader(ctx, inspection, 'summary', lang, 8);
     
@@ -131,16 +120,20 @@ export async function addSummarySection(
     // Determine condition label and color
     let conditionLabel: string;
     let conditionColor: [number, number, number];
+    const condition = getAreaCondition(roomPhotos);
     
-    if (data.worstSeverity === 'severe') {
+    if (condition === 'severe') {
       conditionLabel = lang === 'es' ? 'Necesita Atención' : 'Needs Attention';
       conditionColor = [220, 38, 38]; // Red
-    } else if (data.worstSeverity === 'moderate') {
+    } else if (condition === 'moderate') {
       conditionLabel = lang === 'es' ? 'Marginal' : 'Marginal';
       conditionColor = [234, 88, 12]; // Orange
-    } else if (data.worstSeverity === 'minor') {
+    } else if (condition === 'minor') {
       conditionLabel = lang === 'es' ? 'Mantenimiento' : 'Maintenance';
       conditionColor = [202, 138, 4]; // Yellow
+    } else if (condition === 'not_assessed') {
+      conditionLabel = lang === 'es' ? 'No Evaluado Totalmente' : 'Not Fully Assessed';
+      conditionColor = [100, 116, 139]; // Gray
     } else {
       conditionLabel = lang === 'es' ? 'Satisfactorio' : 'Satisfactory';
       conditionColor = [34, 197, 94]; // Green
@@ -156,7 +149,7 @@ export async function addSummarySection(
     
     // Item count
     pdf.setTextColor(0);
-    pdf.text(`${data.photos.length}`, margin + colWidths[0] + colWidths[1] + 3, ctx.yPos);
+    pdf.text(`${roomPhotos.length}`, margin + colWidths[0] + colWidths[1] + 3, ctx.yPos);
     
     ctx.yPos += 6;
   }
@@ -299,6 +292,9 @@ export async function addSummarySection(
   pdf.setFont('helvetica', 'normal');
   
   // Professional commentary based on findings
+  const notice = photos.length === 0
+    ? (lang === 'es' ? 'No se evaluó ninguna foto.' : 'No photos were assessed.')
+    : unassessedNotice(photos, lang);
   let commentary = '';
   if (safetyConcerns.length > 0) {
     commentary = lang === 'es'
@@ -308,13 +304,17 @@ export async function addSummarySection(
     commentary = lang === 'es'
       ? 'Se observaron condiciones que justifican una evaluación adicional antes del cierre.'
       : 'Conditions were observed that warrant further evaluation prior to closing.';
+  } else if (notice) {
+    commentary = lang === 'es'
+      ? 'No se puede indicar la condición general.'
+      : 'Overall condition cannot be stated.';
   } else {
     commentary = lang === 'es'
       ? 'La propiedad se encontró en condición general satisfactoria al momento de la inspección.'
       : 'The property was found to be in generally satisfactory condition at the time of inspection.';
   }
   
-  const commentaryLines = pdf.splitTextToSize(commentary, contentWidth);
+  const commentaryLines = pdf.splitTextToSize(notice ? `${commentary} ${notice}` : commentary, contentWidth);
   for (const line of commentaryLines) {
     pdf.text(line, margin, ctx.yPos);
     ctx.yPos += 4;

@@ -25,7 +25,7 @@
 | **PDF** | jsPDF + html2canvas + DOMPurify | Report generation and sanitization |
 | **PWA** | vite-plugin-pwa (Workbox) | Service worker, caching, installability |
 | **Backend** | Lovable Cloud (Edge Functions) | AI analysis + license verification |
-| **AI Model** | Google Gemini 2.5 Flash | Photo defect analysis |
+| **AI Model** | Google Gemini (set in `supabase/functions/_shared/aiConfig.ts`) | Photo defect analysis |
 
 ---
 
@@ -167,7 +167,7 @@ Mark defects directly on photos with touch-optimized drawing tools.
 
 ### 4. AI-Powered Defect Analysis
 
-Automated photo analysis using Google Gemini 2.5 Flash via Edge Function.
+Automated photo analysis using Google Gemini via Edge Function.
 
 **Analysis Flow:**
 ```
@@ -190,7 +190,7 @@ Photo → Base64 → Edge Function (analyze-photo) → Gemini API → Structured
 **Offline Behavior:**
 - Photos queued as `pending_offline`
 - Auto-analyzed when connectivity restored
-- Falls back to mock analysis on error
+- On error the photo is marked failed and queued for retry; no finding is written
 
 ---
 
@@ -475,7 +475,7 @@ src/
 ├── lib/                  # Business logic
 │   ├── pdf/              # Modular PDF generation (11 files)
 │   ├── db.ts             # IndexedDB operations
-│   ├── aiAnalysis.ts     # AI orchestration + mock fallback
+│   ├── aiAnalysis.ts     # AI orchestration, no fallback findings
 │   ├── license.ts        # License types + grace period logic
 │   ├── licenseCache.ts   # IndexedDB license caching
 │   ├── i18n.ts           # Translation dictionary

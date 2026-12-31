@@ -44,7 +44,7 @@
 
 | Feature | Status | Evidence | Gating | Test Step |
 |---------|--------|----------|--------|-----------|
-| Gemini 2.5 Flash Integration | ✅ Implemented | `supabase/functions/analyze-photo/index.ts`; Lovable AI gateway `google/gemini-2.5-flash` | Online required; VITE_SUPABASE_URL | Capture photo when online; AI runs |
+| Gemini Integration | ✅ Implemented | `supabase/functions/analyze-photo/index.ts`; Lovable AI gateway, model set in `supabase/functions/_shared/aiConfig.ts` | Online required; VITE_SUPABASE_URL | Capture photo when online; AI runs |
 | O→I→R Format | ✅ Implemented | `analyze-photo/index.ts` system prompt; observation, implication, recommendation fields | None | Run AI; check finding structure |
 | Severity & Category Labels | ✅ Implemented | `analyze-photo` returns severity (safety/repair/maintenance/monitor); category in prompts | None | Check AI finding severity/category |
 | Offline Queue | ✅ Implemented | Photos `aiStatus: 'pending_offline'` in `useInspection.ts`; `analyzeAllPending()` in `aiAnalysis.ts`; IndexedDB | Online required to process | Capture offline → go online → "Analyze Pending" |

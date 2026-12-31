@@ -425,7 +425,7 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
                       
                       {/* Room Findings */}
                       {roomFindings.map(photo => {
-                        const severity = photo.aiSeverity || photo.manualSeverity || 'minor';
+                        const severity = photo.aiSeverity || photo.manualSeverity;
                         const title = photo.manualTitle || (photo.aiStatus === 'complete' ? photo.aiFindingTitle : '') || '';
                         const description = photo.manualDescription || (photo.aiStatus === 'complete' ? photo.aiDescription : '') || '';
                         const category = photo.manualCategory || photo.aiCategory || 'general';
@@ -542,7 +542,7 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
                                     setEditFinding({
                                       title,
                                       description,
-                                      severity,
+                                      severity: severity || 'minor',
                                       category,
                                     });
                                   }}
@@ -555,9 +555,11 @@ export function ReportReviewScreen({ isOpen, onClose, inspection, photos, langua
                                 {description}
                               </p>
                               <div className="flex items-center gap-2 mt-2">
-                                <span className={cn("text-xs px-2 py-0.5 rounded capitalize", SEVERITY_COLORS[severity], "bg-muted")}>
-                                  {t(severity)}
-                                </span>
+                                {severity && (
+                                  <span className={cn("text-xs px-2 py-0.5 rounded capitalize", SEVERITY_COLORS[severity], "bg-muted")}>
+                                    {t(severity)}
+                                  </span>
+                                )}
                                 <span className="text-xs bg-muted px-2 py-0.5 rounded">
                                   {t(photo.aiCategory || photo.manualCategory || 'general')}
                                 </span>

@@ -5,7 +5,7 @@ import { blobToDataUrl } from '@/lib/imageUtils';
 import { drawSectionHeader, drawSubsectionHeader, checkNewPage, addPageFooter, getRoomName, addTocEntry } from './pdfUtils';
 import { sectionDisclaimers, roomToSection, severityToCondition, getConditionLabel } from '@/lib/reportConfig';
 import { addPageHeaderWithTabs, roomToTabId, checkNewPageWithHeader } from './pageHeader';
-import { getFindingProvenance, hasCompletedAiFinding, hasManualFinding, provenanceLabel } from '@/lib/findingProvenance';
+import { getAreaCondition, getFindingProvenance, hasCompletedAiFinding, hasManualFinding, provenanceLabel } from '@/lib/findingProvenance';
 
 async function drawPhoto(ctx: PDFContext, photo: PhotoRecord, lang: Language): Promise<void> {
   const { pdf, margin, contentWidth } = ctx;
@@ -224,13 +224,13 @@ export async function addFindingsSection(
       ctx.yPos += 6;
       
       // General condition based on findings
-      const severities = roomPhotos.map(p => p.manualSeverity || (hasCompletedAiFinding(p) ? p.aiSeverity : undefined)).filter(Boolean);
-      let generalCondition = lang === 'es' ? 'Satisfactorio' : 'Satisfactory';
-      if (severities.some(s => s === 'severe')) {
-        generalCondition = lang === 'es' ? 'Deficiente' : 'Deficient';
-      } else if (severities.some(s => s === 'moderate')) {
-        generalCondition = lang === 'es' ? 'Marginal' : 'Marginal';
-      }
+      const generalCondition = {
+        severe: { en: 'Deficient', es: 'Deficiente' },
+        moderate: { en: 'Marginal', es: 'Marginal' },
+        minor: { en: 'Satisfactory', es: 'Satisfactorio' },
+        not_assessed: { en: 'Not Fully Assessed', es: 'No Evaluado Totalmente' },
+        satisfactory: { en: 'Satisfactory', es: 'Satisfactorio' },
+      }[getAreaCondition(roomPhotos)][lang];
       
       pdf.setFontSize(9);
       pdf.setFont('helvetica', 'normal');

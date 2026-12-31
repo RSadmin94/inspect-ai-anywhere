@@ -23,6 +23,9 @@ export interface LicenseVerifyRequest {
   action: 'verify' | 'reset_devices';
 }
 
+// Must match PRODUCT_ID in supabase/functions/_shared/license.ts
+export const LICENSE_PRODUCT_ID = 'inspectai-pro';
+
 // Default unlicensed state
 export const DEFAULT_LICENSE_STATE: LicenseState = {
   status: 'inactive',

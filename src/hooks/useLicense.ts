@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from '@/integrations/supabase/client';
 import { 
   LicenseState, 
   LicenseVerifyRequest, 
+  LICENSE_PRODUCT_ID,
   DEFAULT_LICENSE_STATE,
   getDeviceId,
   getEffectivePermissions,
@@ -93,7 +94,7 @@ export function useLicense(): UseLicenseReturn {
     try {
       const request: LicenseVerifyRequest = {
         licenseKey,
-        productIdOrPermalink: '', // Not needed for self-hosted
+        productIdOrPermalink: LICENSE_PRODUCT_ID,
         deviceId,
         action,
       };

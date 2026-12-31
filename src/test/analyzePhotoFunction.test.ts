@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from 'vitest';
+import { handleAnalyzePhoto, type AnalyzePhotoDeps } from '../../supabase/functions/analyze-photo/handler.ts';
+import { DEFAULT_VISION_MODEL, readAiConfig } from '../../supabase/functions/_shared/aiConfig.ts';
+import type { LicenseRow } from '../../supabase/functions/_shared/license.ts';
+
+const license = (over: Partial<LicenseRow> = {}): LicenseRow => ({
+  is_active: true, expires_at: null, product_id: 'inspectai-pro', allow_ai: true,
+  max_devices: 2, last_reset_at: null, reset_count: 0, ...over,
+});
+
+const finding = {
+  title: 'Leak Observed', description: 'A leak was observed.', recommendation: 'Recommend evaluation.',
+  severity: 'moderate', category: 'plumbing', confidence: 88,
+};
+const goodResult = { findings: [finding], overallCondition: 'marginal', summary: 'Leak present' };
+
+const aiReply = (args: unknown) => new Response(JSON.stringify({
+  choices: [{ message: { tool_calls: [{ function: {
+    name: 'suggest_findings', arguments: typeof args === 'string' ? args : JSON.stringify(args),
+  } }] } }],
+}));
+
+function deps(over: Partial<AnalyzePhotoDeps> = {}): AnalyzePhotoDeps {
+  return {
+    ai: () => ({ url: 'https://ai.test', model: 'test-model', timeoutMs: 30, apiKey: 'k' }),
+    findLicense: async () => license(),
+    allowRequest: () => true,
+    fetch: vi.fn(async () => aiReply(goodResult)) as unknown as typeof fetch,
+    now: Date.now,
+    ...over,
+  };
+}
+
+const request = (over: Record<string, unknown> = {}) => new Request('https://fn.test', {
+  method: 'POST',
+  body: JSON.stringify({ imageBase64: 'abc', licenseKey: 'KEY', deviceId: 'dev', language: 'en', ...over }),
+});
+
+const failures: Array<[string, () => Partial<AnalyzePhotoDeps>, string]> = [
+  ['network error', () => ({ fetch: async () => { throw new Error('down'); } }), 'ai_request_failed'],
+  ['timeout', () => ({
+    fetch: ((_: string, init: RequestInit) => new Promise((_ok, fail) => {
+      init.signal!.addEventListener('abort', () => fail(new Error('aborted')));
+    })) as unknown as typeof fetch,
+  }), 'ai_timeout'],
+  ['retired model (404)', () => ({ fetch: async () => new Response('no model', { status: 404 }) }), 'ai_request_failed'],
+  ['provider 500', () => ({ fetch: async () => new Response('x', { status: 500 }) }), 'ai_request_failed'],
+  ['credits exhausted', () => ({ fetch: async () => new Response('x', { status: 402 }) }), 'ai_credits_exhausted'],
+  ['provider rate limit', () => ({ fetch: async () => new Response('x', { status: 429 }) }), 'ai_rate_limited'],
+  ['reply is not JSON', () => ({ fetch: async () => new Response('<html>') }), 'ai_request_failed'],
+  ['reply has no tool call', () => ({ fetch: async () => new Response('{"choices":[{"message":{"content":"Looks fine"}}]}') }), 'ai_invalid_response'],
+  ['tool call is cut off', () => ({ fetch: async () => aiReply('{"findings":[') }), 'ai_invalid_response'],
+  ['findings missing', () => ({ fetch: async () => aiReply({ overallCondition: 'satisfactory', summary: 'ok' }) }), 'ai_invalid_response'],
+  ['empty object', () => ({ fetch: async () => aiReply({}) }), 'ai_invalid_response'],
+  ['no findings but deficient', () => ({ fetch: async () => aiReply({ findings: [], overallCondition: 'deficient', summary: 's' }) }), 'ai_invalid_response'],
+  ['one finding unusable', () => ({ fetch: async () => aiReply({ ...goodResult, findings: [finding, { title: 'x' }] }) }), 'ai_invalid_response'],
+  ['AI key not set', () => ({ ai: () => null }), 'ai_not_configured'],
+  ['license table unreadable', () => ({ findLicense: async () => { throw new Error('column does not exist'); } }), 'license_check_failed'],
+];
+
+describe.each([['default'], ['home_inspection_perspective']])('analyze-photo, %s mode', (analysis_mode) => {
+  it.each(failures)('AI failure never looks clean: %s', async (_name, over, code) => {
+    const res = await handleAnalyzePhoto(request({ analysis_mode }), deps(over()));
+    const body = await res.json();
+
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(body).toEqual({ status: 'unavailable', code, error: expect.any(String) });
+  });
+
+  it('returns the real findings when the AI answers', async () => {
+    const res = await handleAnalyzePhoto(request({ analysis_mode }), deps());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ findings: [finding], overallCondition: 'fair', summary: 'Leak present' });
+  });
+});
+
+describe('analyze-photo', () => {
+  it('accepts "nothing found" only when the AI really said so', async () => {
+    const res = await handleAnalyzePhoto(request(), deps({
+      fetch: async () => aiReply({ findings: [], overallCondition: 'satisfactory', summary: 'No visible defects.' }),
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ findings: [], overallCondition: 'good', summary: 'No visible defects.' });
+  });
+
+  it.each<[string, LicenseRow | null]>([
+    ['unknown key', null],
+    ['inactive', license({ is_active: false })],
+    ['expired', license({ expires_at: '2020-01-01T00:00:00Z' })],
+    ['other product', license({ product_id: 'propiq' })],
+    ['AI not allowed', license({ allow_ai: false })],
+    ['AI permission empty', license({ allow_ai: null })],
+  ])('refuses without calling the AI: %s', async (_name, row) => {
+    const d = deps({ findLicense: async () => row });
+    const res = await handleAnalyzePhoto(request(), d);
+    expect(res.status).toBe(403);
+    expect(d.fetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown mode and an unreadable request', async () => {
+    expect((await handleAnalyzePhoto(request({ analysis_mode: 'x' }), deps())).status).toBe(400);
+    expect((await handleAnalyzePhoto(new Request('https://f.t', { method: 'POST', body: '{' }), deps())).status).toBe(400);
+  });
+});
+
+describe('AI config', () => {
+  it('uses a current default model, allows an override, needs a key', () => {
+    const env = (vars: Record<string, string>) => (n: string) => vars[n];
+    expect(DEFAULT_VISION_MODEL).not.toMatch(/gemini-1\./);
+    expect(readAiConfig(env({ LOVABLE_API_KEY: 'k' }))?.model).toBe(DEFAULT_VISION_MODEL);
+    expect(readAiConfig(env({ LOVABLE_API_KEY: 'k', AI_VISION_MODEL: 'm' }))?.model).toBe('m');
+    expect(readAiConfig(env({}))).toBeNull();
+  });
+});

@@ -40,6 +40,7 @@ export type Database = {
       }
       licenses: {
         Row: {
+          allow_ai: boolean
           created_at: string | null
           customer_name: string | null
           email: string | null
@@ -54,6 +55,7 @@ export type Database = {
           reset_count: number
         }
         Insert: {
+          allow_ai?: boolean
           created_at?: string | null
           customer_name?: string | null
           email?: string | null
@@ -68,6 +70,7 @@ export type Database = {
           reset_count?: number
         }
         Update: {
+          allow_ai?: boolean
           created_at?: string | null
           customer_name?: string | null
           email?: string | null
