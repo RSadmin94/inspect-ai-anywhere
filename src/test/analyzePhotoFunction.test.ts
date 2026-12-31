@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleAnalyzePhoto, type AnalyzePhotoDeps } from '../../supabase/functions/analyze-photo/handler.ts';
-import { GEMINI_URL, MODELS, readAiConfig } from '../../supabase/functions/_shared/aiConfig.ts';
+import { BACKUP_MODEL, GEMINI_URL, MODELS, readAiConfig } from '../../supabase/functions/_shared/aiConfig.ts';
 import type { LicenseRow } from '../../supabase/functions/_shared/license.ts';
 
 const license = (over: Partial<LicenseRow> = {}): LicenseRow => ({
@@ -22,7 +22,7 @@ const aiReply = (args: unknown) => new Response(JSON.stringify({
 
 function deps(over: Partial<AnalyzePhotoDeps> = {}): AnalyzePhotoDeps {
   return {
-    ai: () => ({ url: 'https://ai.test', model: 'test-model', timeoutMs: 30, apiKey: 'k' }),
+    ai: () => ({ url: 'https://ai.test', models: ['main', 'backup'], timeoutMs: 30, apiKey: 'k' }),
     findLicense: async () => license(),
     allowRequest: () => true,
     fetch: vi.fn(async () => aiReply(goodResult)) as unknown as typeof fetch,
@@ -46,6 +46,7 @@ const failures: Array<[string, () => Partial<AnalyzePhotoDeps>, string]> = [
   ['retired model (404)', () => ({ fetch: async () => new Response('no model', { status: 404 }) }), 'ai_model_not_found'],
   ['bad key (400)', () => ({ fetch: async () => new Response('API key not valid', { status: 400 }) }), 'ai_key_rejected'],
   ['blocked key (403)', () => ({ fetch: async () => new Response('x', { status: 403 }) }), 'ai_key_rejected'],
+  ['both models overloaded', () => ({ fetch: async () => new Response('busy', { status: 503 }) }), 'ai_overloaded'],
   ['provider 500', () => ({ fetch: async () => new Response('x', { status: 500 }) }), 'ai_request_failed'],
   ['provider rate limit', () => ({ fetch: async () => new Response('x', { status: 429 }) }), 'ai_rate_limited'],
   ['reply is not JSON', () => ({ fetch: async () => new Response('<html>') }), 'ai_request_failed'],
@@ -98,6 +99,26 @@ describe('analyze-photo', () => {
     expect(d.fetch).not.toHaveBeenCalled();
   });
 
+  const modelsAsked = (f: unknown) =>
+    (f as ReturnType<typeof vi.fn>).mock.calls.map(([, init]) => JSON.parse(init.body).model);
+
+  it('uses the backup model when the main one is overloaded', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+      .mockResolvedValueOnce(aiReply(goodResult));
+    const res = await handleAnalyzePhoto(request(), deps({ fetch }));
+    expect(res.status).toBe(200);
+    expect(modelsAsked(fetch)).toEqual(['main', 'backup']);
+  });
+
+  it('does not hide a bad key, missing model or usage limit behind the backup', async () => {
+    for (const status of [403, 404, 429]) {
+      const fetch = vi.fn(async () => new Response('x', { status }));
+      await handleAnalyzePhoto(request(), deps({ fetch }));
+      expect(modelsAsked(fetch)).toEqual(['main']);
+    }
+  });
+
   it('refuses an unknown mode and an unreadable request', async () => {
     expect((await handleAnalyzePhoto(request({ analysis_mode: 'x' }), deps())).status).toBe(400);
     expect((await handleAnalyzePhoto(new Request('https://f.t', { method: 'POST', body: '{' }), deps())).status).toBe(400);
@@ -109,12 +130,12 @@ describe('AI config', () => {
 
   it('calls Google directly with current models', () => {
     expect(new URL(GEMINI_URL).host).toBe('generativelanguage.googleapis.com');
-    for (const m of Object.values(MODELS)) expect(m.name).not.toMatch(/^google\/|gemini-[12]\./);
+    for (const name of [BACKUP_MODEL, ...Object.values(MODELS).map((m) => m.name)]) expect(name).not.toMatch(/^google\/|gemini-[12]\./);
   });
 
   it('allows an override and needs the Gemini key', () => {
-    expect(readAiConfig(env({ GEMINI_API_KEY: 'k' }), 'vision')?.model).toBe(MODELS.vision.name);
-    expect(readAiConfig(env({ GEMINI_API_KEY: 'k', AI_VISION_MODEL: 'm' }), 'vision')?.model).toBe('m');
+    expect(readAiConfig(env({ GEMINI_API_KEY: 'k' }), 'vision')?.models).toEqual([MODELS.vision.name, BACKUP_MODEL]);
+    expect(readAiConfig(env({ GEMINI_API_KEY: 'k', AI_VISION_MODEL: 'm' }), 'vision')?.models).toEqual(['m', BACKUP_MODEL]);
     expect(readAiConfig(env({ LOVABLE_API_KEY: 'k' }), 'vision')).toBeNull();
   });
 });

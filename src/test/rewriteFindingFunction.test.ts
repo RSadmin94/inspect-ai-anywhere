@@ -10,7 +10,7 @@ const rewritten = { description: 'D', description_es: 'DE', recommendation: 'R',
 const reply = (content: string) => async () => new Response(JSON.stringify({ choices: [{ message: { content } }] }));
 
 const deps = (over: Partial<RewriteDeps> = {}): RewriteDeps => ({
-  ai: () => ({ url: 'https://ai.test', model: 'm', timeoutMs: 30, apiKey: 'k' }),
+  ai: () => ({ url: 'https://ai.test', models: ['m'], timeoutMs: 30, apiKey: 'k' }),
   findLicense: async () => license,
   allowRequest: () => true,
   fetch: vi.fn(reply(JSON.stringify(rewritten))) as unknown as typeof fetch,

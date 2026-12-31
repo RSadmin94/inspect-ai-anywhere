@@ -8,12 +8,16 @@ export const MODELS = {
   rewrite: { name: "gemini-3.8-flash", overrideSecret: "AI_REWRITE_MODEL" },
 } as const;
 
-// Must stay below the app's own 60s limit so the user sees our error, not a hang.
-export const AI_TIMEOUT_MS = 45_000;
+// Tried once, only when the main model is overloaded, down or too slow.
+export const BACKUP_MODEL = "gemini-3.6-flash";
+
+// Per attempt. Two attempts must stay below the app's own 60s limit, so the
+// user sees our error, not a hang.
+export const AI_TIMEOUT_MS = 25_000;
 
 export interface AiConfig {
   url: string;
-  model: string;
+  models: string[];
   timeoutMs: number;
   apiKey: string;
 }
@@ -27,7 +31,7 @@ export function readAiConfig(
   if (!apiKey) return null;
   return {
     url: GEMINI_URL,
-    model: env(MODELS[use].overrideSecret)?.trim() || MODELS[use].name,
+    models: [env(MODELS[use].overrideSecret)?.trim() || MODELS[use].name, BACKUP_MODEL],
     timeoutMs: AI_TIMEOUT_MS,
     apiKey,
   };
