@@ -55,6 +55,11 @@ SEVERITY MAPPING:
 - "moderate" = Repair needed, functional but deficient
 - "minor" = Maintenance or monitoring items
 
+WHEN THERE IS NOTHING TO REPORT:
+- A finding is a visible defect or concern. Never create a finding that says something is satisfactory or in good condition.
+- If the photo clearly shows part of the property and no defect is visible: photoAssessable = true, findings = [], overallCondition = "satisfactory".
+- If the photo does not show part of a property, or is too dark, blurred or obstructed to judge: photoAssessable = false.
+
 Room/Area context: ${room || "unspecified area"}
 
 QUALITY CHECK BEFORE RESPONDING:
@@ -149,6 +154,10 @@ export const FINDINGS_TOOLS = [
               required: ["title", "observation", "implication", "recommendation", "description", "severity", "status", "category", "confidence"]
             }
           },
+          photoAssessable: {
+            type: "boolean",
+            description: "True only if the photo clearly shows part of the property well enough to judge its condition"
+          },
           overallCondition: {
             type: "string",
             enum: ["satisfactory", "marginal", "deficient"],
@@ -163,7 +172,7 @@ export const FINDINGS_TOOLS = [
             description: "Spanish translation of summary"
           }
         },
-        required: ["findings", "overallCondition", "summary"]
+        required: ["photoAssessable", "findings", "overallCondition", "summary"]
       }
     }
   }

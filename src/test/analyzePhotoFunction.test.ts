@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleAnalyzePhoto, type AnalyzePhotoDeps } from '../../supabase/functions/analyze-photo/handler.ts';
-import { DEFAULT_VISION_MODEL, readAiConfig } from '../../supabase/functions/_shared/aiConfig.ts';
+import { BACKUP_MODEL, GEMINI_URL, MODELS, readAiConfig } from '../../supabase/functions/_shared/aiConfig.ts';
 import type { LicenseRow } from '../../supabase/functions/_shared/license.ts';
 
 const license = (over: Partial<LicenseRow> = {}): LicenseRow => ({
@@ -12,7 +12,7 @@ const finding = {
   title: 'Leak Observed', description: 'A leak was observed.', recommendation: 'Recommend evaluation.',
   severity: 'moderate', category: 'plumbing', confidence: 88,
 };
-const goodResult = { findings: [finding], overallCondition: 'marginal', summary: 'Leak present' };
+const goodResult = { photoAssessable: true, findings: [finding], overallCondition: 'marginal', summary: 'Leak present' };
 
 const aiReply = (args: unknown) => new Response(JSON.stringify({
   choices: [{ message: { tool_calls: [{ function: {
@@ -22,7 +22,7 @@ const aiReply = (args: unknown) => new Response(JSON.stringify({
 
 function deps(over: Partial<AnalyzePhotoDeps> = {}): AnalyzePhotoDeps {
   return {
-    ai: () => ({ url: 'https://ai.test', model: 'test-model', timeoutMs: 30, apiKey: 'k' }),
+    ai: () => ({ url: 'https://ai.test', models: ['main', 'backup'], timeoutMs: 30, apiKey: 'k' }),
     findLicense: async () => license(),
     allowRequest: () => true,
     fetch: vi.fn(async () => aiReply(goodResult)) as unknown as typeof fetch,
@@ -43,16 +43,20 @@ const failures: Array<[string, () => Partial<AnalyzePhotoDeps>, string]> = [
       init.signal!.addEventListener('abort', () => fail(new Error('aborted')));
     })) as unknown as typeof fetch,
   }), 'ai_timeout'],
-  ['retired model (404)', () => ({ fetch: async () => new Response('no model', { status: 404 }) }), 'ai_request_failed'],
+  ['retired model (404)', () => ({ fetch: async () => new Response('no model', { status: 404 }) }), 'ai_model_not_found'],
+  ['bad key (400)', () => ({ fetch: async () => new Response('API key not valid', { status: 400 }) }), 'ai_key_rejected'],
+  ['blocked key (403)', () => ({ fetch: async () => new Response('x', { status: 403 }) }), 'ai_key_rejected'],
+  ['both models overloaded', () => ({ fetch: async () => new Response('busy', { status: 503 }) }), 'ai_overloaded'],
   ['provider 500', () => ({ fetch: async () => new Response('x', { status: 500 }) }), 'ai_request_failed'],
-  ['credits exhausted', () => ({ fetch: async () => new Response('x', { status: 402 }) }), 'ai_credits_exhausted'],
   ['provider rate limit', () => ({ fetch: async () => new Response('x', { status: 429 }) }), 'ai_rate_limited'],
   ['reply is not JSON', () => ({ fetch: async () => new Response('<html>') }), 'ai_request_failed'],
   ['reply has no tool call', () => ({ fetch: async () => new Response('{"choices":[{"message":{"content":"Looks fine"}}]}') }), 'ai_invalid_response'],
   ['tool call is cut off', () => ({ fetch: async () => aiReply('{"findings":[') }), 'ai_invalid_response'],
-  ['findings missing', () => ({ fetch: async () => aiReply({ overallCondition: 'satisfactory', summary: 'ok' }) }), 'ai_invalid_response'],
+  ['findings missing', () => ({ fetch: async () => aiReply({ photoAssessable: true, overallCondition: 'satisfactory', summary: 'ok' }) }), 'ai_invalid_response'],
   ['empty object', () => ({ fetch: async () => aiReply({}) }), 'ai_invalid_response'],
-  ['no findings but deficient', () => ({ fetch: async () => aiReply({ findings: [], overallCondition: 'deficient', summary: 's' }) }), 'ai_invalid_response'],
+  ['no findings but deficient', () => ({ fetch: async () => aiReply({ photoAssessable: true, findings: [], overallCondition: 'deficient', summary: 's' }) }), 'ai_invalid_response'],
+  ['photo cannot be judged', () => ({ fetch: async () => aiReply({ photoAssessable: false, findings: [], overallCondition: 'satisfactory', summary: 'A logo.' }) }), 'photo_not_assessable'],
+  ['AI does not say if it could judge', () => ({ fetch: async () => aiReply({ findings: [], overallCondition: 'satisfactory', summary: 's' }) }), 'ai_invalid_response'],
   ['one finding unusable', () => ({ fetch: async () => aiReply({ ...goodResult, findings: [finding, { title: 'x' }] }) }), 'ai_invalid_response'],
   ['AI key not set', () => ({ ai: () => null }), 'ai_not_configured'],
   ['license table unreadable', () => ({ findLicense: async () => { throw new Error('column does not exist'); } }), 'license_check_failed'],
@@ -77,7 +81,7 @@ describe.each([['default'], ['home_inspection_perspective']])('analyze-photo, %s
 describe('analyze-photo', () => {
   it('accepts "nothing found" only when the AI really said so', async () => {
     const res = await handleAnalyzePhoto(request(), deps({
-      fetch: async () => aiReply({ findings: [], overallCondition: 'satisfactory', summary: 'No visible defects.' }),
+      fetch: async () => aiReply({ photoAssessable: true, findings: [], overallCondition: 'satisfactory', summary: 'No visible defects.' }),
     }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ findings: [], overallCondition: 'good', summary: 'No visible defects.' });
@@ -97,6 +101,26 @@ describe('analyze-photo', () => {
     expect(d.fetch).not.toHaveBeenCalled();
   });
 
+  const modelsAsked = (f: unknown) =>
+    (f as ReturnType<typeof vi.fn>).mock.calls.map(([, init]) => JSON.parse(init.body).model);
+
+  it('uses the backup model when the main one is overloaded', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+      .mockResolvedValueOnce(aiReply(goodResult));
+    const res = await handleAnalyzePhoto(request(), deps({ fetch }));
+    expect(res.status).toBe(200);
+    expect(modelsAsked(fetch)).toEqual(['main', 'backup']);
+  });
+
+  it('does not hide a bad key, missing model or usage limit behind the backup', async () => {
+    for (const status of [403, 404, 429]) {
+      const fetch = vi.fn(async () => new Response('x', { status }));
+      await handleAnalyzePhoto(request(), deps({ fetch }));
+      expect(modelsAsked(fetch)).toEqual(['main']);
+    }
+  });
+
   it('refuses an unknown mode and an unreadable request', async () => {
     expect((await handleAnalyzePhoto(request({ analysis_mode: 'x' }), deps())).status).toBe(400);
     expect((await handleAnalyzePhoto(new Request('https://f.t', { method: 'POST', body: '{' }), deps())).status).toBe(400);
@@ -104,11 +128,16 @@ describe('analyze-photo', () => {
 });
 
 describe('AI config', () => {
-  it('uses a current default model, allows an override, needs a key', () => {
-    const env = (vars: Record<string, string>) => (n: string) => vars[n];
-    expect(DEFAULT_VISION_MODEL).not.toMatch(/gemini-1\./);
-    expect(readAiConfig(env({ LOVABLE_API_KEY: 'k' }))?.model).toBe(DEFAULT_VISION_MODEL);
-    expect(readAiConfig(env({ LOVABLE_API_KEY: 'k', AI_VISION_MODEL: 'm' }))?.model).toBe('m');
-    expect(readAiConfig(env({}))).toBeNull();
+  const env = (vars: Record<string, string>) => (n: string) => vars[n];
+
+  it('calls Google directly with current models', () => {
+    expect(new URL(GEMINI_URL).host).toBe('generativelanguage.googleapis.com');
+    for (const name of [BACKUP_MODEL, ...Object.values(MODELS).map((m) => m.name)]) expect(name).not.toMatch(/^google\/|gemini-[12]\./);
+  });
+
+  it('allows an override and needs the Gemini key', () => {
+    expect(readAiConfig(env({ GEMINI_API_KEY: 'k' }), 'vision')?.models).toEqual([MODELS.vision.name, BACKUP_MODEL]);
+    expect(readAiConfig(env({ GEMINI_API_KEY: 'k', AI_VISION_MODEL: 'm' }), 'vision')?.models).toEqual(['m', BACKUP_MODEL]);
+    expect(readAiConfig(env({ LOVABLE_API_KEY: 'k' }), 'vision')).toBeNull();
   });
 });

@@ -31,7 +31,7 @@ A mobile-first, offline-first Progressive Web Application (PWA) that enables ins
 - **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui
 - **Data:** IndexedDB (idb), TanStack Query, React Hook Form, Zod
 - **PDF:** jsPDF, html2canvas, DOMPurify
-- **AI:** Google Gemini via Lovable AI Gateway (model set in `supabase/functions/_shared/aiConfig.ts`)
+- **AI:** Google Gemini API (model set in `supabase/functions/_shared/aiConfig.ts`)
 - **Backend:** Lovable Cloud (Edge Functions + Database)
 - **PWA:** vite-plugin-pwa, Workbox
 

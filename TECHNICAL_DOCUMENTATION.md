@@ -565,15 +565,15 @@ Visual indicator of IndexedDB usage:
 | Status | Meaning |
 |--------|---------|
 | 400 | Missing/invalid input |
-| 402 | AI credits exhausted |
 | 403 | License invalid, or does not allow AI |
 | 413 | Image too large (>10MB) |
+| 422 | Photo is unusable or does not show part of a property. Not assessed |
 | 429 | Rate limit exceeded |
 | 503 | AI unavailable, timed out or gave an unusable answer. Never reported as a clean result |
 | 500 | Unexpected server error |
 
-**AI Model:** set in `supabase/functions/_shared/aiConfig.ts`, via Lovable AI Gateway. Optional override: `AI_VISION_MODEL` secret  
-**Secrets Required:** `LOVABLE_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+**AI Model:** set in `supabase/functions/_shared/aiConfig.ts`, called directly on Google's Gemini API. Optional override: `AI_VISION_MODEL` secret  
+**Secrets Required:** `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
 
 ---
 
@@ -711,7 +711,7 @@ Photo (Blob)
   → blobToDataUrl (base64)
   → supabase.functions.invoke('analyze-photo', { body: { imageBase64, room, language, licenseKey, deviceId } })
   → Edge Function validates inputs + verifies license + checks rate limit
-  → Gemini (via Lovable AI Gateway)
+  → Gemini (Google API, direct)
   → Structured JSON via tool_choice (suggest_findings)
   → overallCondition mapped: satisfactory→good, marginal→fair, deficient→poor
   → Update PhotoRecord in IndexedDB
@@ -1133,7 +1133,7 @@ Both Edge Functions enforce a strict origin whitelist:
 
 | Secret | Purpose |
 |--------|---------|
-| `LOVABLE_API_KEY` | Lovable AI Gateway access for photo analysis |
+| `GEMINI_API_KEY` | Google Gemini API access for photo analysis and rewrites |
 | `SUPABASE_URL` | Backend URL (for service role client in Edge Functions) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Full DB access for license operations |
 | `SUPABASE_ANON_KEY` | Anon key (auto-configured) |
