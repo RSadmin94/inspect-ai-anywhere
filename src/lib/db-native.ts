@@ -1,6 +1,7 @@
 // Native IndexedDB implementation without idb library to avoid compatibility issues
 
 export type AIStatus = 'pending_offline' | 'analyzing' | 'complete' | 'failed';
+export type FindingProvenance = 'ai' | 'manual' | 'demo';
 export type Severity = 'minor' | 'moderate' | 'severe';
 export type Category = 'roofing' | 'plumbing' | 'electrical' | 'hvac' | 'foundation' | 'safety' | 'general';
 export type InspectionType = 'pre_purchase' | 'pre_listing' | 'annual' | 'insurance' | 'new_construction' | 'warranty' | 'other';
@@ -50,6 +51,20 @@ export interface PhotoRecord {
   aiConfidence?: number;
   aiRecommendation?: string;
   aiRecommendationEs?: string;
+  aiDescription?: string;
+  aiDescriptionEs?: string;
+  aiCategory?: Category;
+  aiError?: string;
+  findingProvenance?: FindingProvenance;
+  aiFullAnalysis?: string;
+  manualTitle?: string;
+  manualTitleEs?: string;
+  manualSeverity?: Severity;
+  manualCategory?: Category;
+  manualDescription?: string;
+  manualDescriptionEs?: string;
+  manualRecommendation?: string;
+  manualRecommendationEs?: string;
 }
 
 export interface InspectionRecord {

@@ -13,6 +13,7 @@ import { VoiceDictationButton } from './VoiceDictationButton';
 import { useVoiceDictation } from '@/hooks/useVoiceDictation';
 import { getSyncQueue } from '@/lib/offlineSyncQueue';
 import { toast } from 'sonner';
+import { getFindingProvenance, provenanceLabel } from '@/lib/findingProvenance';
 
 interface PhotoDetailPanelProps {
    photo: PhotoRecord | null;
@@ -118,6 +119,9 @@ interface PhotoDetailPanelProps {
          manualCategory: manualFinding?.category,
          manualDescription: manualFinding?.description,
          manualRecommendation: manualFinding?.recommendation,
+         findingProvenance: manualFinding?.title
+           ? (photo.findingProvenance === 'demo' ? 'demo' : 'manual')
+           : (photo.aiStatus === 'complete' ? (photo.findingProvenance === 'demo' ? 'demo' : 'ai') : photo.findingProvenance),
        });
      } catch (error) {
        console.warn('Failed to save - may be offline:', error);
@@ -410,6 +414,15 @@ interface PhotoDetailPanelProps {
                </span>
              </div>
  
+             {photo.aiStatus === 'failed' && (
+               <div className="bg-destructive/10 text-destructive rounded-xl p-4 mb-3 space-y-1">
+                 <p className="text-sm font-medium">{t('analysisFailedVisible')}</p>
+                 {photo.aiError && (
+                   <p className="text-xs opacity-80">{photo.aiError}</p>
+                 )}
+               </div>
+             )}
+
              {photo.aiStatus === 'complete' && photo.aiFindingTitle && (
                <div className="bg-muted/50 rounded-xl p-4 space-y-3">
                  <div className="flex items-start justify-between gap-2">
@@ -417,6 +430,9 @@ interface PhotoDetailPanelProps {
                      <p className="font-semibold">{getFindingTitle()}</p>
                      <p className="text-sm text-muted-foreground">
                        {t(photo.aiCategory || 'general')}
+                     </p>
+                     <p className="text-xs text-muted-foreground mt-1">
+                       {t('provenance')}: {provenanceLabel(getFindingProvenance(photo), language === 'es' ? 'es' : 'en')}
                      </p>
                    </div>
                    <div className="flex items-center gap-2">
@@ -445,14 +461,14 @@ interface PhotoDetailPanelProps {
                </div>
              )}
  
-             {(photo.aiStatus === 'pending_offline' || photo.aiStatus === 'failed') && isOnline && onAnalyze && (
+             {(photo.aiStatus === 'pending_offline' || photo.aiStatus === 'failed') && onAnalyze && (
                <button
                  onClick={handleAnalyze}
                  disabled={isAnalyzing}
                  className="w-full h-12 bg-accent text-accent-foreground rounded-xl font-medium touch-target flex items-center justify-center gap-2"
                >
                  <Sparkles className="w-4 h-4" />
-                 {isAnalyzing ? t('aiAnalyzing') : t('analyzeNow')}
+                 {isAnalyzing ? t('aiAnalyzing') : (photo.aiStatus === 'failed' ? t('retryAnalysis') : t('analyzeNow'))}
                </button>
              )}
            </div>

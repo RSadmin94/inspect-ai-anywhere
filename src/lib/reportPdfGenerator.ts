@@ -135,9 +135,10 @@
        let textY = yPos + 5;
  
        // Finding title (from AI or manual)
+       const useAiFinding = photo.aiStatus === 'complete' && !!photo.aiFindingTitle && !photo.manualTitle;
        const title = lang === 'es'
-         ? (photo.manualTitleEs || photo.aiFindingTitleEs || photo.manualTitle || photo.aiFindingTitle)
-         : (photo.manualTitle || photo.aiFindingTitle || photo.manualTitleEs || photo.aiFindingTitleEs);
+         ? (photo.manualTitleEs || (useAiFinding ? photo.aiFindingTitleEs : undefined) || photo.manualTitle || (useAiFinding ? photo.aiFindingTitle : undefined))
+         : (photo.manualTitle || (useAiFinding ? photo.aiFindingTitle : undefined) || photo.manualTitleEs || (useAiFinding ? photo.aiFindingTitleEs : undefined));
  
        if (title) {
          pdf.setFontSize(11);
@@ -155,9 +156,9 @@
        pdf.setTextColor(0);
  
        // Severity (from AI or manual)
-       const severity = photo.manualSeverity || photo.aiSeverity;
-       const category = photo.manualCategory || photo.aiCategory;
-       const confidence = photo.aiConfidence;
+       const severity = photo.manualSeverity || (useAiFinding ? photo.aiSeverity : undefined);
+       const category = photo.manualCategory || (useAiFinding ? photo.aiCategory : undefined);
+       const confidence = useAiFinding ? photo.aiConfidence : undefined;
  
        if (severity) {
          const severityKey = severity as keyof typeof translations.en;
@@ -175,8 +176,8 @@
  
        // Description (from AI or manual)
        const desc = lang === 'es'
-         ? (photo.manualDescriptionEs || photo.aiDescriptionEs || photo.manualDescription || photo.aiDescription)
-         : (photo.manualDescription || photo.aiDescription);
+         ? (photo.manualDescriptionEs || (useAiFinding ? photo.aiDescriptionEs : undefined) || photo.manualDescription || (useAiFinding ? photo.aiDescription : undefined))
+         : (photo.manualDescription || (useAiFinding ? photo.aiDescription : undefined));
  
        if (desc) {
          pdf.setFontSize(9);

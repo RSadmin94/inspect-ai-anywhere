@@ -111,6 +111,8 @@ export async function exportInspection(inspectionId: string): Promise<Blob> {
         aiRecommendation: photo.aiRecommendation,
         aiRecommendationEs: photo.aiRecommendationEs,
         aiCategory: photo.aiCategory,
+        aiError: photo.aiError,
+        findingProvenance: photo.findingProvenance,
         manualTitle: photo.manualTitle,
         manualTitleEs: photo.manualTitleEs,
         manualSeverity: photo.manualSeverity,

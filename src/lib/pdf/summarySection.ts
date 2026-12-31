@@ -3,6 +3,7 @@ import { PhotoRecord, InspectionRecord } from '@/lib/db';
 import { Language } from '@/lib/i18n';
 import { drawSectionHeader, checkNewPage, addPageFooter, getRoomName, drawDivider } from './pdfUtils';
 import { addPageHeaderWithTabs, checkNewPageWithHeader } from './pageHeader';
+import { hasCompletedAiFinding, hasManualFinding, photoHasReportableFinding } from '@/lib/findingProvenance';
 
 interface CategorizedFinding {
   photo: PhotoRecord;
@@ -13,18 +14,21 @@ interface CategorizedFinding {
 }
 
 function categorizeFinding(photo: PhotoRecord, lang: Language): CategorizedFinding | null {
-  const severity = photo.manualSeverity || photo.aiSeverity;
+  if (!photoHasReportableFinding(photo)) return null;
+
+  const useAiFinding = hasCompletedAiFinding(photo) && !hasManualFinding(photo);
+  const severity = photo.manualSeverity || (useAiFinding ? photo.aiSeverity : undefined);
   if (!severity) return null;
   
   const title = lang === 'es'
-    ? (photo.manualTitleEs || photo.aiFindingTitleEs || photo.manualTitle || photo.aiFindingTitle)
-    : (photo.manualTitle || photo.aiFindingTitle || photo.manualTitleEs || photo.aiFindingTitleEs);
+    ? (photo.manualTitleEs || (useAiFinding ? photo.aiFindingTitleEs : undefined) || photo.manualTitle || (useAiFinding ? photo.aiFindingTitle : undefined))
+    : (photo.manualTitle || (useAiFinding ? photo.aiFindingTitle : undefined) || photo.manualTitleEs || (useAiFinding ? photo.aiFindingTitleEs : undefined));
   
   if (!title) return null;
   
   const recommendation = lang === 'es'
-    ? (photo.manualRecommendationEs || photo.aiRecommendationEs || photo.manualRecommendation || photo.aiRecommendation)
-    : (photo.manualRecommendation || photo.aiRecommendation);
+    ? (photo.manualRecommendationEs || (useAiFinding ? photo.aiRecommendationEs : undefined) || photo.manualRecommendation || (useAiFinding ? photo.aiRecommendation : undefined))
+    : (photo.manualRecommendation || (useAiFinding ? photo.aiRecommendation : undefined));
   
   return {
     photo,
@@ -87,7 +91,7 @@ export async function addSummarySection(
     const roomData = roomConditions.get(photo.room);
     if (roomData) {
       roomData.photos.push(photo);
-      const severity = photo.manualSeverity || photo.aiSeverity;
+      const severity = photo.manualSeverity || (hasCompletedAiFinding(photo) ? photo.aiSeverity : undefined);
       if (severity) {
         if (!roomData.worstSeverity || 
             (severity === 'severe') ||

@@ -5,6 +5,7 @@ import { blobToDataUrl } from '@/lib/imageUtils';
 import { drawSectionHeader, drawSubsectionHeader, checkNewPage, addPageFooter, getRoomName, addTocEntry } from './pdfUtils';
 import { sectionDisclaimers, roomToSection, severityToCondition, getConditionLabel } from '@/lib/reportConfig';
 import { addPageHeaderWithTabs, roomToTabId, checkNewPageWithHeader } from './pageHeader';
+import { getFindingProvenance, hasCompletedAiFinding, hasManualFinding, provenanceLabel } from '@/lib/findingProvenance';
 
 async function drawPhoto(ctx: PDFContext, photo: PhotoRecord, lang: Language): Promise<void> {
   const { pdf, margin, contentWidth } = ctx;
@@ -27,9 +28,10 @@ async function drawPhoto(ctx: PDFContext, photo: PhotoRecord, lang: Language): P
   let textY = ctx.yPos + 4;
 
   // Finding title
+  const useAiFinding = hasCompletedAiFinding(photo) && !hasManualFinding(photo);
   const title = lang === 'es'
-    ? (photo.manualTitleEs || photo.aiFindingTitleEs || photo.manualTitle || photo.aiFindingTitle)
-    : (photo.manualTitle || photo.aiFindingTitle || photo.manualTitleEs || photo.aiFindingTitleEs);
+    ? (photo.manualTitleEs || (useAiFinding ? photo.aiFindingTitleEs : undefined) || photo.manualTitle || (useAiFinding ? photo.aiFindingTitle : undefined))
+    : (photo.manualTitle || (useAiFinding ? photo.aiFindingTitle : undefined) || photo.manualTitleEs || (useAiFinding ? photo.aiFindingTitleEs : undefined));
 
   if (title) {
     pdf.setFontSize(10);
@@ -39,7 +41,7 @@ async function drawPhoto(ctx: PDFContext, photo: PhotoRecord, lang: Language): P
   }
 
   // Status label with color
-  const severity = photo.manualSeverity || photo.aiSeverity;
+  const severity = photo.manualSeverity || (useAiFinding ? photo.aiSeverity : undefined);
   if (severity) {
     const status = severityToStatus(severity);
     const statusLabel = findingStatusLabels[status][lang];
@@ -60,7 +62,7 @@ async function drawPhoto(ctx: PDFContext, photo: PhotoRecord, lang: Language): P
   }
 
   // Category
-  const category = photo.manualCategory || photo.aiCategory;
+  const category = photo.manualCategory || (useAiFinding ? photo.aiCategory : undefined);
   if (category) {
     const categoryKey = category as keyof typeof translations.en;
     const categoryText = translations[lang][categoryKey] || category;
@@ -72,10 +74,30 @@ async function drawPhoto(ctx: PDFContext, photo: PhotoRecord, lang: Language): P
     pdf.setTextColor(0);
   }
 
+  const provenance = getFindingProvenance(photo);
+  if (provenance && (hasManualFinding(photo) || useAiFinding)) {
+    pdf.setFontSize(8);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(100);
+    const sourceLabel = lang === 'es' ? 'Origen:' : 'Source:';
+    pdf.text(`${sourceLabel} ${provenanceLabel(provenance, lang === 'es' ? 'es' : 'en')}`, textX, textY);
+    textY += 4;
+    pdf.setTextColor(0);
+  }
+
+  if (photo.aiStatus === 'failed' && !hasManualFinding(photo)) {
+    pdf.setFontSize(8);
+    pdf.setFont('helvetica', 'italic');
+    pdf.setTextColor(180, 40, 40);
+    pdf.text(lang === 'es' ? 'Análisis fallido — sin hallazgo' : 'Analysis failed — no finding', textX, textY);
+    pdf.setTextColor(0);
+    textY += 4;
+  }
+
   // Observation/Description (What is visible)
   const desc = lang === 'es'
-    ? (photo.manualDescriptionEs || photo.aiDescriptionEs || photo.manualDescription || photo.aiDescription)
-    : (photo.manualDescription || photo.aiDescription);
+    ? (photo.manualDescriptionEs || (useAiFinding ? photo.aiDescriptionEs : undefined) || photo.manualDescription || (useAiFinding ? photo.aiDescription : undefined))
+    : (photo.manualDescription || (useAiFinding ? photo.aiDescription : undefined));
 
   if (desc) {
     pdf.setFontSize(8);
@@ -94,8 +116,8 @@ async function drawPhoto(ctx: PDFContext, photo: PhotoRecord, lang: Language): P
 
   // Recommendation (What to do next)
   const rec = lang === 'es'
-    ? (photo.manualRecommendationEs || photo.aiRecommendationEs || photo.manualRecommendation || photo.aiRecommendation)
-    : (photo.manualRecommendation || photo.aiRecommendation);
+    ? (photo.manualRecommendationEs || (useAiFinding ? photo.aiRecommendationEs : undefined) || photo.manualRecommendation || (useAiFinding ? photo.aiRecommendation : undefined))
+    : (photo.manualRecommendation || (useAiFinding ? photo.aiRecommendation : undefined));
 
   if (rec) {
     textY += 2;
@@ -202,7 +224,7 @@ export async function addFindingsSection(
       ctx.yPos += 6;
       
       // General condition based on findings
-      const severities = roomPhotos.map(p => p.manualSeverity || p.aiSeverity).filter(Boolean);
+      const severities = roomPhotos.map(p => p.manualSeverity || (hasCompletedAiFinding(p) ? p.aiSeverity : undefined)).filter(Boolean);
       let generalCondition = lang === 'es' ? 'Satisfactorio' : 'Satisfactory';
       if (severities.some(s => s === 'severe')) {
         generalCondition = lang === 'es' ? 'Deficiente' : 'Deficient';
@@ -249,8 +271,8 @@ export async function addFindingsSection(
         
         // Finding subheader
         const findingTitle = lang === 'es'
-          ? (photo.manualTitleEs || photo.aiFindingTitleEs || photo.manualTitle || photo.aiFindingTitle || 'Observación')
-          : (photo.manualTitle || photo.aiFindingTitle || 'Observation');
+          ? (photo.manualTitleEs || (hasCompletedAiFinding(photo) ? photo.aiFindingTitleEs : undefined) || photo.manualTitle || (hasCompletedAiFinding(photo) ? photo.aiFindingTitle : undefined) || (photo.aiStatus === 'failed' ? 'Análisis fallido' : 'Observación'))
+          : (photo.manualTitle || (hasCompletedAiFinding(photo) ? photo.aiFindingTitle : undefined) || (photo.aiStatus === 'failed' ? 'Analysis failed' : 'Observation'));
         
         // Check for new page with header before drawing
         checkNewPageWithHeader(ctx, inspection, tabId, lang, 50);

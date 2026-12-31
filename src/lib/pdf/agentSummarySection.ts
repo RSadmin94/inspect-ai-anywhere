@@ -4,6 +4,7 @@ import { Language } from '@/lib/i18n';
 import { CompanyProfile } from '@/lib/companyProfile';
 import { checkNewPage, addPageFooter, formatDate, drawDivider } from './pdfUtils';
 import { generateUpsellRecommendations, UpsellRecommendation, getUpsellLabel } from './upsellRecommendations';
+import { hasCompletedAiFinding } from '@/lib/findingProvenance';
 
 interface CategorizedFinding {
   title: string;
@@ -25,22 +26,29 @@ function categorizeFindings(photos: PhotoRecord[], lang: Language): CategorizedF
   };
 
   for (const photo of photos) {
-    const title = lang === 'es' ? (photo.aiFindingTitleEs || photo.aiFindingTitle || '') : (photo.aiFindingTitle || '');
-    const recommendation = lang === 'es' ? (photo.aiRecommendationEs || photo.aiRecommendation || '') : (photo.aiRecommendation || '');
+    const useAiFinding = hasCompletedAiFinding(photo);
+    const title = lang === 'es'
+      ? (photo.manualTitleEs || (useAiFinding ? photo.aiFindingTitleEs : undefined) || photo.manualTitle || (useAiFinding ? photo.aiFindingTitle : undefined) || '')
+      : (photo.manualTitle || (useAiFinding ? photo.aiFindingTitle : undefined) || '');
+    const recommendation = lang === 'es'
+      ? (photo.manualRecommendationEs || (useAiFinding ? photo.aiRecommendationEs : undefined) || photo.manualRecommendation || (useAiFinding ? photo.aiRecommendation : undefined) || '')
+      : (photo.manualRecommendation || (useAiFinding ? photo.aiRecommendation : undefined) || '');
     const room = photo.room || 'General';
     const finding: CategorizedFinding = { title, recommendation, room };
 
     // Skip "no issues" / satisfactory findings - they won't appear on summary
-    const isNoIssue = !photo.aiFindingTitle || 
-      photo.aiFindingTitle === 'No Significant Issues Observed' ||
-      photo.aiFindingTitle === 'No Issues Detected' ||
-      photo.aiSeverity === 'minor' && photo.aiFindingTitle?.includes('Minor');
+    const aiTitle = useAiFinding ? photo.aiFindingTitle : undefined;
+    const isNoIssue = !title ||
+      aiTitle === 'No Significant Issues Observed' ||
+      aiTitle === 'No Issues Detected' ||
+      (useAiFinding && photo.aiSeverity === 'minor' && photo.aiFindingTitle?.includes('Minor'));
 
-    if (isNoIssue || photo.aiSeverity === undefined) {
+    const severity = photo.manualSeverity || (useAiFinding ? photo.aiSeverity : undefined);
+    if (isNoIssue || severity === undefined) {
       continue;
     }
     
-    const status = severityToStatus(photo.aiSeverity || 'minor');
+    const status = severityToStatus(severity);
 
     if (status === 'safety') {
       findings.safety.push(finding);
